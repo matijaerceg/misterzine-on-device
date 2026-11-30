@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.36 — 2026-11-30
+
+- Opening MisterZine Arcade just after power-on could change the screen resolution and leave the MiSTer menu in control. The launcher now retries a temporary screen-switch failure and checks that MiSTer actually handed over the screen. An entry already selected at startup opens before the launcher warms its cache. Thanks to Malento for reporting this.
+- Selecting another game or starting Update All during a screen-switch retry now cancels the old request. Selecting MisterZine again gives the new request its own turn.
+- Refresh the offline catalogue to the November 30 18:24 UTC export with 3,586 entries.
+
 ## v1.2.35 — 2026-11-30
 
 - A controller with working MiSTer controls can browse immediately, even with another adapter connected. A pad with incomplete controls offers setup on a button press. Moving a stick or D-pad alone can no longer interrupt browsing with setup. Thanks to Calle81 for reporting the BlisSTer case.
