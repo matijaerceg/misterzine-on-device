@@ -976,17 +976,26 @@ type menuConsole struct {
 	current  func() bool
 }
 
+func (c menuConsole) checkOwner() error {
+	if !c.current() {
+		return fmt.Errorf("%w: menu selection changed", errHandoffCanceled)
+	}
+	if externalUpdaterRunning() {
+		return fmt.Errorf("%w: another updater is running", errHandoffCanceled)
+	}
+	return nil
+}
+
 func (c menuConsole) switchWhileSelected(n int) error {
 	// A dropped VT_ACTIVATE is not queued. Reissue just this switch so
 	// releasing the console can complete the same selection without another F9.
 	for attempt := 1; ; attempt++ {
-		if !c.current() {
-			return fmt.Errorf("%w: menu selection changed", errHandoffCanceled)
-		}
-		if attempt > 1 && externalUpdaterRunning() {
-			return fmt.Errorf("%w: another updater is running", errHandoffCanceled)
-		}
 		err := c.switchTo(n)
+		// Chvt can take two seconds. A newer selection or updater owns the
+		// screen even if our outstanding switch succeeded or finally expired.
+		if canceled := c.checkOwner(); canceled != nil {
+			return canceled
+		}
 		if !errors.Is(err, mister.ErrConsoleSwitchTimeout) || attempt == 4 {
 			return err
 		}
@@ -995,25 +1004,25 @@ func (c menuConsole) switchWhileSelected(n int) error {
 }
 
 func (c menuConsole) open() error {
+	if err := c.checkOwner(); err != nil {
+		return err
+	}
 	if err := c.switchWhileSelected(3); err != nil {
 		return err
 	}
 	for presses := 1; presses <= 20; presses++ {
-		if !c.current() {
-			return fmt.Errorf("%w: menu selection changed", errHandoffCanceled)
-		}
 		if err := c.pressF9(); err != nil {
 			return fmt.Errorf("sending F9: %w", err)
 		}
 		c.pause(60 * time.Millisecond)
+		if err := c.checkOwner(); err != nil {
+			return err
+		}
 		if c.active() != "tty1" {
 			continue
 		}
 		if err := c.switchWhileSelected(2); err != nil {
 			return err
-		}
-		if !c.current() {
-			return fmt.Errorf("%w: menu selection changed", errHandoffCanceled)
 		}
 		c.lg.Printf("watch: console open after %d F9 press(es): active %s, fb mode %q", presses, c.active(), mister.SysfsMode())
 		return nil
@@ -1033,8 +1042,11 @@ func binaryReplaced(path string, running os.FileInfo) bool {
 
 // The UI may reopen to its own update screen; an external updater owns the console.
 func externalUpdaterRunning() bool {
+	if !updater.OtherScript() {
+		return false
+	}
 	s, _ := updater.Read(filepath.Dir(pidFile))
-	return !s.Active() && updater.OtherScript()
+	return !s.Active()
 }
 
 func launcherUpdateActive() bool {

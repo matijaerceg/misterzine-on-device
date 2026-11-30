@@ -451,3 +451,65 @@ func TestMenuConsoleHandoff(t *testing.T) {
 		})
 	}
 }
+
+// A selection or updater can take over during a blocking console switch,
+// including one which eventually reports success or hits its final timeout.
+func TestMenuConsoleOwnerDuringRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		tty, attempt     int
+		updater, timeout bool
+		keys             int
+	}{
+		{"update starts as parking retry succeeds", 3, 2, true, false, 0},
+		{"update starts as final switch succeeds", 2, 2, true, false, 1},
+		{"reselection during last timeout", 3, 4, false, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("MISTERZINE_UPDATER_SCOPE", dir)
+			selected := true
+			tries, keys := 0, 0
+			c := menuConsole{
+				lg:      log.New(io.Discard, "", 0),
+				current: func() bool { return selected },
+				pause:   func(time.Duration) {},
+				active:  func() string { return "tty1" },
+				pressF9: func() error { keys++; return nil },
+				switchTo: func(n int) error {
+					if n != tc.tty {
+						return nil
+					}
+					tries++
+					if tries < tc.attempt {
+						return mister.ErrConsoleSwitchTimeout
+					}
+					if tc.updater {
+						// Real process discovery, with a harmless stand-in for Update All.
+						cmd := exec.Command("sh", "-c", "read line", filepath.Join(dir, "update_all.sh"))
+						in, err := cmd.StdinPipe()
+						if err != nil {
+							t.Fatal(err)
+						}
+						if err = cmd.Start(); err != nil {
+							t.Fatal(err)
+						}
+						t.Cleanup(func() { in.Close(); cmd.Wait() })
+						if !externalUpdaterRunning() {
+							t.Fatal("fixture updater is not visible")
+						}
+					} else {
+						selected = false
+					}
+					if tc.timeout {
+						return mister.ErrConsoleSwitchTimeout
+					}
+					return nil
+				},
+			}
+			if err := c.open(); !errors.Is(err, errHandoffCanceled) || keys != tc.keys || tries != tc.attempt {
+				t.Fatalf("got %v, %d keys and %d attempts; want cancellation, %d keys and %d attempts", err, keys, tries, tc.keys, tc.attempt)
+			}
+		})
+	}
+}
