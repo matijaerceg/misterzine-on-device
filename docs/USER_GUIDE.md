@@ -287,16 +287,7 @@ follows its own definition, so two pads defined differently work side by
 side. A button that is in no MiSTer slot does nothing here either; the pad
 tester under Troubleshooting shows it with its raw code.
 
-A pad that has never been defined in MiSTer is held as well when it
-reports the standard Linux gamepad layout, as nearly every pad does: by
-position, the right button is A, the bottom one B, the top one X and the
-left one Y, the shoulders are L and R, the home or guide button is Menu,
-and the hat and the left stick move. The bottom button confirms on such a
-pad, as it does in MiSTer's own default, so B confirms and A goes back
-until you define the pad in the MiSTer menu, which always wins. The pad
-tester calls this "Linux default layout". A pad that reports no such
-layout works through MiSTer's translation instead, and only while no held
-pad is connected.
+A pad with the standard Linux gamepad layout can browse immediately, even before you define it in MiSTer. The right button is A, the bottom one B, the top one X and the left one Y. The shoulders are L and R, the home or guide button opens Menu, and the hat and left stick move. B confirms and A goes back until you define the pad in MiSTer. The tester calls this “Linux default layout”. A physical pad that relies on MiSTer’s translated buttons can browse alongside pads that MisterZine holds exclusively. **Options → Controls → Button mapping** lets you customize a pad at any time.
 
 Which button confirms follows the MENU OK you chose at the end of MiSTer's
 define screen. If you put it on the button you defined as B, B confirms

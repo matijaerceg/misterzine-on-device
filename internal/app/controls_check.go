@@ -31,8 +31,8 @@ type controlsView struct {
 	check       controllerCheck
 }
 type controllerCheck struct {
-	introHeld                                map[string]platform.Event
-	introAt, introMissing                    time.Time
+	introHeld                                map[string]invitationPress
+	introAt                                  time.Time
 	introChord, introCancelled, introBlocked bool
 
 	proven                  map[uint16]bool
@@ -118,9 +118,8 @@ func (a *App) clearControlTransition() {
 		d.ignored[token] = true
 	}
 	d.held = map[uint16]bool{}
-	d.introHeld = map[string]platform.Event{}
+	d.introHeld = map[string]invitationPress{}
 	d.introAt = time.Time{}
-	d.introMissing = time.Time{}
 	d.introChord = false
 	d.introCancelled = false
 	d.at = time.Time{}
@@ -353,10 +352,20 @@ func (a *App) inviteControl(raw platform.Event) bool {
 	if a.screen != ScreenList || a.lock != nil || a.cfg.ArcadeIntro || a.cfg.ArcadeBack || a.cab.active || a.splash.enabled || a.saver.active {
 		return false
 	}
+	// Axis and hat reports can arrive from an empty adapter. Only a physical
+	// button on a pad we can actually set up can offer the wizard.
+	if !raw.Keyboard && (!raw.Direct || raw.Direction || raw.Code >= 0x300 || a.controlInput.deferredPads[raw.DeviceID]) {
+		return false
+	}
 	for _, p := range a.controlDevices() {
 		id := controlID(p)
 		if id != raw.DeviceID || p.Node != raw.Node {
 			continue
+		}
+		if !p.Keyboard && (p.MenuStick != "" || (p.Slots["Up"] != 0 && p.Slots["Down"] != 0 && p.Slots["Left"] != 0 && p.Slots["Right"] != 0)) {
+			// Direct pads already supply OK and Back. A usable default layout
+			// needs no first-use wizard; explicit remapping stays in Options.
+			return false
 		}
 		profile, known := a.cfg.ControlProfiles.Profiles[id]
 		if known {
@@ -975,7 +984,7 @@ func (a *App) tickControls(now time.Time) bool {
 }
 func (a *App) ControlsAnimating() bool {
 	d := &a.mapping.check
-	return a.screen == ScreenControls && (!d.introAt.IsZero() && !d.introCancelled || !d.dismissAt.IsZero() || !d.scrollAt.IsZero() || !d.at.IsZero() && !d.cancelled)
+	return a.screen == ScreenControls && (!d.introAt.IsZero() && (!d.introCancelled || d.introChord) || !d.dismissAt.IsZero() || !d.scrollAt.IsZero() || !d.at.IsZero() && !d.cancelled)
 }
 func (a *App) controlLatestText() string {
 	d := &a.mapping.check

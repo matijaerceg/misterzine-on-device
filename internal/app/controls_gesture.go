@@ -78,11 +78,3 @@ func (a *App) controlGestureToken(ev platform.Event) string {
 	}
 	return controlToken(ev)
 }
-
-func (a *App) invitationControlCount() int {
-	groups := map[string]bool{}
-	for _, ev := range a.mapping.check.introHeld {
-		groups[a.controlGestureToken(ev)] = true
-	}
-	return len(groups)
-}

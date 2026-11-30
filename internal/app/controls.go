@@ -337,14 +337,15 @@ type legendKey struct {
 }
 
 type controlsInput struct {
-	inviteWait map[string]map[string]bool
-	blocked    map[string]bool
-	previous   Screen
-	held       map[string]bool
-	keys       map[string]platform.Key
-	current    string
-	node       string
-	devices    []support.Pad
+	inviteWait   map[string]map[string]bool
+	deferredPads map[string]bool
+	blocked      map[string]bool
+	previous     Screen
+	held         map[string]bool
+	keys         map[string]platform.Key
+	current      string
+	node         string
+	devices      []support.Pad
 
 	legendKey    legendKey
 	legendLabels map[string]string

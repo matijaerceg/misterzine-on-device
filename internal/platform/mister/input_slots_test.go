@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/matijaerceg/misterzine-on-device/internal/platform"
 )
@@ -247,5 +248,24 @@ func TestUnmappedRightStickReportsBothDirections(t *testing.T) {
 	}
 	if events := d.axisEvents(2, 0); len(events) != 0 {
 		t.Fatal("trigger at rest became a negative press", events)
+	}
+}
+
+func TestMixedPadsKeepMainTranslationWhenDirectPadIsGrabbed(t *testing.T) {
+	in := &Input{ch: make(chan platform.Event, 8), stop: make(chan struct{}), log: log.New(io.Discard, "", 0), devs: map[string]*device{}}
+	adapter := &device{pad: true, physical: true, grabbed: true, mapping: padMapping{direct: true}}
+	in.devs["adapter"] = adapter
+	in.devs["fallback"] = &device{pad: true, physical: true}
+	virtual := &device{name: "MiSTer virtual input", held: map[uint16]platform.Key{}}
+	in.updateRawFace()
+	in.emit(virtual, keyDown, true, 0, time.Now())
+	if len(in.ch) != 1 || (<-in.ch).Key != platform.KeyDown {
+		t.Fatal("fallback pad lost navigation")
+	}
+	adapter.grabbed = false
+	in.updateRawFace()
+	in.emit(virtual, keyDown, false, 0, time.Now())
+	if len(in.ch) != 0 {
+		t.Fatal("ungrabbed direct pad could double-deliver")
 	}
 }

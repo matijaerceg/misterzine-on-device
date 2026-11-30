@@ -371,7 +371,7 @@ func (m padMapping) info(node, name string, vendor, product uint16) support.Pad 
 	if m.Code != 0 {
 		p.Slots["Start"] = m.Code
 	}
-	if m.menu[0] {
+	if m.menu[0] && m.menu[1] {
 		p.MenuStick = fmt.Sprintf("axes %d/%d", m.menuX&0xFFFF, m.menuY&0xFFFF)
 	}
 	if m.osd[0] != 0 {

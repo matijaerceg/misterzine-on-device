@@ -10,17 +10,15 @@ At startup, the button hints use the last controller you pressed if it is connec
 
 ## Six basic controls
 
-An unfamiliar device is invited only when you press an input on it. That opening
-press is consumed; release it before answering. Devices used during another setup
-are not queued: press again after closing setup. Cancelling defers only that device
-until its next fresh press, after all held inputs have been released. Repeats do
-not reopen the invitation.
+Gamepads with working default controls can browse immediately. To change their buttons, open **Options → Controls → Button mapping**. A pad with readable buttons but incomplete directions can offer setup on a fresh button press. Stick and D-pad movement alone cannot open setup. The opening press is consumed. Release it before answering.
+
+Choosing **Not now** on a pad dismisses its invitation for the rest of this run. You can still map it in Options. A keyboard or arcade keyboard encoder keeps its first-use role choice. Devices used during someone else's setup can be selected after closing it.
 
 The short controller invitation shows its name and two instructions:
 **Begin setup: hold one button** and **Not now: hold two buttons on any device**.
 When a keyboard is connected, **or press Esc on keyboard** joins the Not now hint.
 The opening press cannot begin setup; the hold that begins cannot assign Right.
-A partial two-button release never becomes a single-button confirmation.
+Both buttons must stay held together for one second. An unrelated input can come and go during the hold. Releasing one of a pair cannot start one-button setup.
 
 Keyboard-class devices first ask **Keyboard** or **Controller / pad**. Choose Keyboard
 to retain ordinary navigation and typing without remapping. Use arrows, Enter and
@@ -111,7 +109,7 @@ damaged files are preserved rather than overwritten.
 Physical identity uses a hardware identifier when available, otherwise the USB
 connection path. Moving a port-backed device can produce a new invitation.
 Receiver interfaces share an identity. Compatible model profiles supply copied defaults, never shared
-mutable preferences; unfamiliar physical devices still complete the six prompts.
+mutable preferences. Explicit setup starts with the six basic controls.
 
 Background: [J-PAC issue #5](https://github.com/matijaerceg/misterzine-on-device/issues/5).
 Real keyboard encoders, shifted inputs and unusual controllers require hardware

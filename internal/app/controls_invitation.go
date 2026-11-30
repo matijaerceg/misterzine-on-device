@@ -1,8 +1,9 @@
 package app
 
 import (
-	"github.com/matijaerceg/misterzine-on-device/internal/platform"
 	"time"
+
+	"github.com/matijaerceg/misterzine-on-device/internal/platform"
 )
 
 func (a *App) controlKeyboardAvailable(separate bool) bool {
@@ -12,6 +13,53 @@ func (a *App) controlKeyboardAvailable(separate bool) bool {
 		}
 	}
 	return false
+}
+
+type invitationPress struct {
+	event               platform.Event
+	since, missingSince time.Time
+}
+
+// Use the second oldest distinct hold. A third input can come and go
+// without resetting a pair. A replacement button earns its own full second.
+func (a *App) refreshInvitationHold() int {
+	d := &a.mapping.check
+	groups := make(map[string]time.Time, len(d.introHeld))
+	for _, press := range d.introHeld {
+		if !press.missingSince.IsZero() {
+			continue
+		}
+		key := a.controlGestureToken(press.event)
+		if start, ok := groups[key]; !ok || press.since.Before(start) {
+			groups[key] = press.since
+		}
+	}
+	var first, second time.Time
+	for _, start := range groups {
+		if first.IsZero() || start.Before(first) {
+			first, second = start, first
+		} else if second.IsZero() || start.Before(second) {
+			second = start
+		}
+	}
+	if !second.IsZero() {
+		d.introChord = true
+	}
+	d.introAt = first
+	if d.introChord {
+		d.introAt = second
+	}
+	return len(groups)
+}
+
+func (a *App) deferControlInvitation() {
+	if !a.mapping.device.Keyboard {
+		if a.controlInput.deferredPads == nil {
+			a.controlInput.deferredPads = map[string]bool{}
+		}
+		a.controlInput.deferredPads[controlID(a.mapping.device)] = true
+	}
+	a.exitControlCheck()
 }
 
 // Invitation holds retain source identity, so two devices with the same button
@@ -27,7 +75,7 @@ func (a *App) handleControlInvitation(raw platform.Event, fresh bool) bool {
 		}
 		delete(d.introHeld, token)
 		d.introCancelled = true
-		d.introAt = time.Time{}
+		a.refreshInvitationHold()
 		return true
 	}
 	if !raw.At.IsZero() && raw.At.Before(d.opened) {
@@ -45,7 +93,7 @@ func (a *App) handleControlInvitation(raw platform.Event, fresh bool) bool {
 	}
 	own := raw.DeviceID == controlID(v.device) && raw.Node == v.device.Node
 	if fresh && raw.Keyboard && raw.Code == 1 {
-		a.exitControlCheck()
+		a.deferControlInvitation()
 		return true
 	}
 	if raw.Pressed {
@@ -53,18 +101,12 @@ func (a *App) handleControlInvitation(raw platform.Event, fresh bool) bool {
 			return true
 		}
 		if len(d.introHeld) == 0 {
-			d.introAt = a.controlNow()
 			d.introChord = false
 			d.introCancelled = false
 			d.introBlocked = len(d.ignored) > 0 || len(d.entryHeld) > 0
 		}
-		before := a.invitationControlCount()
-		d.introHeld[token] = raw
-		count := a.invitationControlCount()
-		if count == 2 && before != count {
-			d.introAt = a.controlNow()
-			d.introChord = true
-		}
+		d.introHeld[token] = invitationPress{event: raw, since: a.controlNow()}
+		count := a.refreshInvitationHold()
 		if v.mode == "initial-role" && own && !d.introBlocked && count == 1 {
 			switch raw.Code {
 			case 103:
@@ -79,18 +121,14 @@ func (a *App) handleControlInvitation(raw platform.Event, fresh bool) bool {
 		if !held {
 			return true
 		}
+		a.refreshInvitationHold()
 		if len(d.introHeld) > 0 {
-			for _, other := range d.introHeld {
-				if a.controlGestureToken(other) != a.controlGestureToken(raw) {
-					d.introCancelled = true
-				}
-			}
 			return true
 		}
 		if v.mode == "initial-role" && own && !d.introBlocked && !d.introChord && !d.introCancelled {
-			if press.Code == 28 {
+			if press.event.Code == 28 {
 				a.actControlPopup(platform.KeyEnter)
-			} else if press.Code != 103 && press.Code != 108 {
+			} else if press.event.Code != 103 && press.event.Code != 108 {
 				v.cursor = 1 - v.cursor
 			}
 		}
@@ -105,8 +143,8 @@ func (a *App) tickControlInvitation(now time.Time) {
 	if len(d.introHeld) == 0 {
 		return
 	}
-	missing := []string{}
-	for token, ev := range d.introHeld {
+	for token, press := range d.introHeld {
+		ev := press.event
 		found := false
 		for _, p := range a.controlInput.devices {
 			if controlID(p) != ev.DeviceID || p.Node != ev.Node {
@@ -117,42 +155,39 @@ func (a *App) tickControlInvitation(now time.Time) {
 				found = found || code == ev.Code
 			}
 		}
-		if !found {
-			missing = append(missing, token)
-		}
-	}
-	if len(missing) > 0 {
-		if d.introMissing.IsZero() {
-			d.introMissing = now
-		}
-		if now.Sub(d.introMissing) >= 150*time.Millisecond {
-			d.introCancelled = true
-			d.introAt = time.Time{}
-			for _, token := range missing {
-				delete(d.introHeld, token)
-				delete(a.controlInput.held, token)
-				delete(a.controlInput.keys, token)
+		if found {
+			if !press.missingSince.IsZero() {
+				press.missingSince = time.Time{}
+				d.introHeld[token] = press
 			}
+			continue
 		}
-		return
+		if press.missingSince.IsZero() {
+			press.missingSince = now
+			d.introHeld[token] = press
+		} else if now.Sub(press.missingSince) >= 150*time.Millisecond {
+			d.introCancelled = true
+			delete(d.introHeld, token)
+			delete(a.controlInput.held, token)
+			delete(a.controlInput.keys, token)
+		}
 	}
-	d.introMissing = time.Time{}
-	if d.introAt.IsZero() || d.introCancelled {
+	count := a.refreshInvitationHold()
+	if d.introAt.IsZero() || (d.introCancelled && !d.introChord) {
 		return
 	}
 	if now.Sub(d.introAt) < controlHoldDuration {
 		return
 	}
 	if d.introChord {
-		if a.invitationControlCount() >= 2 {
-			a.exitControlCheck()
-		}
+		a.deferControlInvitation()
 		return
 	}
-	if a.invitationControlCount() != 1 || d.introBlocked {
+	if count != 1 || d.introBlocked {
 		return
 	}
-	for _, ev := range d.introHeld {
+	for _, press := range d.introHeld {
+		ev := press.event
 		if ev.DeviceID != controlID(a.mapping.device) || ev.Node != a.mapping.device.Node {
 			return
 		}
@@ -170,16 +205,14 @@ func (a *App) tickControlInvitation(now time.Time) {
 
 func (a *App) controlInvitationProgress() (time.Time, time.Time) {
 	d := &a.mapping.check
-	if d.introCancelled {
-		return time.Time{}, time.Time{}
-	}
 	if d.introChord {
 		return time.Time{}, d.introAt
 	}
-	if d.introBlocked {
+	if d.introBlocked || d.introCancelled {
 		return time.Time{}, time.Time{}
 	}
-	for _, ev := range d.introHeld {
+	for _, press := range d.introHeld {
+		ev := press.event
 		if ev.DeviceID == controlID(a.mapping.device) && ev.Node == a.mapping.device.Node {
 			return d.introAt, time.Time{}
 		}

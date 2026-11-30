@@ -246,7 +246,7 @@ func TestControlAggregateReleaseOwnership(t *testing.T) {
 	}
 }
 func TestControlDiscoveryDeferralAndDisconnect(t *testing.T) {
-	a, c, pads, saves := mappingApp()
+	a, c, pads, saves := incompleteMappingApp()
 	a.controlInput.current = ""
 	a.screen = ScreenList
 	*c = c.Add(2 * time.Second)
@@ -527,7 +527,7 @@ func TestControlInitialKeyboardSaveRetry(t *testing.T) {
 	}
 }
 func TestControlNoInvitationsDuringSetupOrAfterCancel(t *testing.T) {
-	a, c, pads, _ := mappingApp()
+	a, c, pads, _ := incompleteMappingApp()
 	a.screen = ScreenOptions
 	a.OpenControls()
 	mappingTap(a, c, rawControl((*pads)[1], 28, platform.KeyEnter))

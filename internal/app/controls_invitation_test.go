@@ -3,12 +3,21 @@ package app
 import (
 	"bytes"
 	"github.com/matijaerceg/misterzine-on-device/internal/platform"
+	"github.com/matijaerceg/misterzine-on-device/internal/support"
 	"testing"
 	"time"
 )
 
+// Direct buttons but no complete directional mapping: this is the pad
+// that still needs a first-use invitation. Normal pads work immediately.
+func incompleteMappingApp() (*App, *time.Time, *[]support.Pad, *int) {
+	a, clock, pads, saves := mappingApp()
+	delete((*pads)[0].Slots, "Left")
+	return a, clock, pads, saves
+}
+
 func TestControlInvitationConsumesOpeningAndStartingHolds(t *testing.T) {
-	a, c, pads, saves := mappingApp()
+	a, c, pads, saves := incompleteMappingApp()
 	a.screen = ScreenList
 	e := rawControl((*pads)[0], 304, platform.KeyEnter)
 	e.Pressed = true
@@ -36,8 +45,8 @@ func TestControlInvitationConsumesOpeningAndStartingHolds(t *testing.T) {
 		t.Fatal("first fresh input ignored")
 	}
 }
-func TestControlInvitationChordNeverDowngradesAndCanReinvite(t *testing.T) {
-	a, c, pads, saves := mappingApp()
+func TestControlInvitationChordNeverDowngradesAndDefersPad(t *testing.T) {
+	a, c, pads, saves := incompleteMappingApp()
 	a.screen = ScreenList
 	mappingTap(a, c, rawControl((*pads)[0], 304, platform.KeyEnter))
 	checkPress(a, c, 304, true)
@@ -68,12 +77,12 @@ func TestControlInvitationChordNeverDowngradesAndCanReinvite(t *testing.T) {
 	}
 	checkPress(a, c, 304, false)
 	mappingTap(a, c, rawControl((*pads)[0], 304, platform.KeyEnter))
-	if a.mapping.mode != "invitation" || a.screen != ScreenControls {
-		t.Fatal("fresh press not invited")
+	if a.screen == ScreenControls {
+		t.Fatal("deferred pad reopened setup")
 	}
 }
 func TestControlInvitationForeignChordAndKeyboardEscape(t *testing.T) {
-	a, c, pads, _ := mappingApp()
+	a, c, pads, _ := incompleteMappingApp()
 	a.screen = ScreenList
 	mappingTap(a, c, rawControl((*pads)[0], 304, platform.KeyEnter))
 	for _, code := range []uint16{30, 31} {
@@ -106,7 +115,7 @@ func TestControlInvitationForeignChordAndKeyboardEscape(t *testing.T) {
 	}
 }
 func TestControlKeyboardFallbackTapHoldAndChord(t *testing.T) {
-	a, c, pads, saves := mappingApp()
+	a, c, pads, saves := incompleteMappingApp()
 	a.screen = ScreenList
 	mappingTap(a, c, rawControl((*pads)[1], 30, platform.KeyOther))
 	if a.mapping.cursor != 0 {
@@ -122,7 +131,7 @@ func TestControlKeyboardFallbackTapHoldAndChord(t *testing.T) {
 	}
 }
 func TestControlInvitationCancelledAndMissingReleaseCannotBegin(t *testing.T) {
-	a, c, pads, _ := mappingApp()
+	a, c, pads, _ := incompleteMappingApp()
 	a.screen = ScreenList
 	mappingTap(a, c, rawControl((*pads)[0], 304, platform.KeyEnter))
 	checkPress(a, c, 304, true)
@@ -148,7 +157,7 @@ func TestControlInvitationCancelledAndMissingReleaseCannotBegin(t *testing.T) {
 }
 
 func TestControlInvitationEscapeWorksWithStuckOpeningInput(t *testing.T) {
-	a, c, pads, _ := mappingApp()
+	a, c, pads, _ := incompleteMappingApp()
 	a.screen = ScreenList
 	e := rawControl((*pads)[0], 304, platform.KeyEnter)
 	e.Pressed = true
@@ -160,7 +169,7 @@ func TestControlInvitationEscapeWorksWithStuckOpeningInput(t *testing.T) {
 }
 
 func TestControlInvitationLostReleaseAfterPartialChordRecovers(t *testing.T) {
-	a, c, pads, _ := mappingApp()
+	a, c, pads, _ := incompleteMappingApp()
 	a.screen = ScreenList
 	mappingTap(a, c, rawControl((*pads)[0], 304, platform.KeyEnter))
 	checkPress(a, c, 304, true)
@@ -178,7 +187,7 @@ func TestControlInvitationLostReleaseAfterPartialChordRecovers(t *testing.T) {
 	}
 }
 func TestControlKeyboardEnterChordDoesNotAccept(t *testing.T) {
-	a, c, pads, saves := mappingApp()
+	a, c, pads, saves := incompleteMappingApp()
 	a.screen = ScreenList
 	mappingTap(a, c, rawControl((*pads)[1], 30, platform.KeyOther))
 	checkPress(a, c, 28, true)
@@ -191,7 +200,7 @@ func TestControlKeyboardEnterChordDoesNotAccept(t *testing.T) {
 }
 
 func TestControlInvitationDeferralBarrierOnlyBlocksTarget(t *testing.T) {
-	a, c, pads, _ := mappingApp()
+	a, c, pads, _ := incompleteMappingApp()
 	a.screen = ScreenList
 	mappingTap(a, c, rawControl((*pads)[0], 304, platform.KeyEnter))
 	checkPress(a, c, 304, true)
@@ -214,7 +223,7 @@ func TestControlInvitationHoldRepaintsBetweenInputEvents(t *testing.T) {
 		{"begin", false, false}, {"defer", false, true}, {"keyboard choice", true, false}, {"keyboard defer", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, c, pads, _ := mappingApp()
+			a, c, pads, _ := incompleteMappingApp()
 			a.screen = ScreenList
 			index := 0
 			code := uint16(304)
@@ -249,6 +258,89 @@ func TestControlInvitationHoldRepaintsBetweenInputEvents(t *testing.T) {
 			frame, dirty := a.Paint()
 			if len(dirty) == 0 || bytes.Equal(before, frame.Pix) || a.ControlsAnimating() {
 				t.Fatal("released hold retained its progress")
+			}
+		})
+	}
+}
+
+func TestAdapterActivityAndUsablePadsStayInList(t *testing.T) {
+	for _, complete := range []bool{false, true} {
+		a, c, pads, saves := incompleteMappingApp()
+		p := &(*pads)[0]
+		if complete {
+			p.Slots["Left"] = 800
+		}
+		a.screen = ScreenList
+		axis := rawControl(*p, 801, platform.KeyRight)
+		axis.Direction = true
+		mappingTap(a, c, axis)
+		if a.screen != ScreenList {
+			t.Fatal("axis opened setup")
+		}
+		if complete {
+			mappingTap(a, c, rawControl(*p, 330, platform.KeyOther))
+			if a.screen != ScreenList {
+				t.Fatal("pad with usable defaults opened setup")
+			}
+		}
+		a.OpenControls()
+		if a.mapping.mode != "basic" || *saves != 0 {
+			t.Fatal("manual setup unavailable")
+		}
+	}
+}
+
+func TestInvitationTracksSurvivingPair(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		release   uint16
+		replacing bool
+	}{
+		{"third button released", 307, false}, {"original button replaced", 304, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, c, pads, _ := incompleteMappingApp()
+			pad := (*pads)[0]
+			a.screen = ScreenList
+			mappingTap(a, c, rawControl(pad, 304, platform.KeyOther))
+			if a.mapping.mode != "invitation" {
+				t.Fatal("missing initial invitation")
+			}
+			edge := func(p support.Pad, code uint16, down bool) {
+				e := rawControl(p, code, platform.KeyOther)
+				e.Pressed, e.At = down, *c
+				a.Handle(e)
+			}
+			other := pad
+			other.Node, other.Name, other.Vendor = "event8", "another gamepad", 8
+			*pads = append(*pads, other)
+			edge(other, 304, true)
+			edge(other, 305, true)
+			*c = c.Add(800 * time.Millisecond)
+			edge(pad, 307, true)
+			if tc.replacing {
+				edge(other, tc.release, false)
+			} else {
+				edge(pad, tc.release, false)
+			}
+			*c = c.Add(210 * time.Millisecond)
+			a.Tick(*c)
+			if tc.replacing {
+				if a.screen != ScreenControls {
+					t.Fatal("replacement inherited held time")
+				}
+				*c = c.Add(800 * time.Millisecond)
+				a.Tick(*c)
+			}
+			if a.screen != ScreenList {
+				t.Fatal("surviving pair could not defer")
+			}
+			edge(other, 304, false)
+			edge(other, 305, false)
+			edge(pad, 307, false)
+			mappingTap(a, c, rawControl(pad, 330, platform.KeyOther))
+			if a.screen != ScreenList {
+				t.Fatal("adapter reopened dismissed invitation")
 			}
 		})
 	}

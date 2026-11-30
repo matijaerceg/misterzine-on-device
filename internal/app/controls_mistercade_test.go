@@ -66,6 +66,7 @@ func TestMiSTercadeBasicSetupDuplicateDirections(t *testing.T) {
 
 func TestMiSTercadeInvitationAndRealChords(t *testing.T) {
 	a, clock, pads, saves := mistercadeMappingApp()
+	delete((*pads)[0].Slots, "Left")
 	a.screen = ScreenList
 	mappingTap(a, clock, rawControl((*pads)[0], 304, platform.KeyEnter))
 	checkHold(a, clock, 707, 801)

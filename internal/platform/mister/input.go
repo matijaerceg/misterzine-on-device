@@ -102,11 +102,9 @@ type Input struct {
 	// the rest when it takes the screen, so ScreenLost has something to
 	// test even when every real pad is held by us.
 	probe *VKeyboard
-	// rawFace is set while a pad with a MiSTer map is connected: it is read
-	// from the pad itself by define-slot, so everything Main types for pads
-	// through its virtual keyboard is dropped. A pad without a map still
-	// works through Main's translation, but only while no mapped pad is
-	// present, since the translated keys carry no pad name.
+	// A directly held pad cannot echo through Main. If a second physical pad
+	// needs Main's translation, keep that route open. An ungrabbed direct
+	// reader can still echo, so it keeps the existing duplicate suppression.
 	rawFace atomic.Bool
 	observe atomic.Value // selected physical node, read before action filtering
 	panels  atomic.Value // map[vendor_product]bool, immutable snapshots
@@ -231,18 +229,25 @@ func (in *Input) rescan() {
 // updateRawFace decides whether Main's translated face keys are in use.
 func (in *Input) updateRawFace() {
 	in.mu.Lock()
-	raw := false
+	var direct, needsTranslation, canEcho bool
 	for _, d := range in.devs {
-		if d.pad && d.mapping.direct {
-			raw = true
+		if !d.pad {
+			continue
+		}
+		if d.mapping.direct {
+			direct = true
+			canEcho = canEcho || !d.grabbed
+		} else if d.physical {
+			needsTranslation = true
 		}
 	}
 	in.mu.Unlock()
+	raw := direct && (!needsTranslation || canEcho)
 	if in.rawFace.Swap(raw) != raw {
 		if raw {
 			in.log.Printf("input: mapped pad(s) read by MiSTer define-slot; MiSTer's translated pad keys are ignored")
 		} else {
-			in.log.Printf("input: no mapped pad; pad buttons come from MiSTer's translation")
+			in.log.Printf("input: accepting MiSTer's translated pad keys")
 		}
 	}
 }

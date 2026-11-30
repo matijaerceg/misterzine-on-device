@@ -339,6 +339,10 @@ func main() {
 		stored = &data.SeenRecord{T: now.Add(-*seenAge).UTC().Format(time.RFC3339), Cur: cur}
 	}
 	controlPads := controlFixtures()
+	if *controlsAuto {
+		// Only a pad with incomplete navigation needs a setup invitation.
+		delete(controlPads[0].Slots, "Left")
+	}
 	if *controlsPreview || *controlsAuto {
 		cfg.Controls = &app.ControlsHooks{Devices: func() []support.Pad { return controlPads }, Save: func(controls.File) error { return nil }}
 		cfg.Support = &app.SupportHooks{Pads: func() []support.Pad { return controlPads[:min(1, len(controlPads))] }}

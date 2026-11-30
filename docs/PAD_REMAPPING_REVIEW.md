@@ -1,9 +1,6 @@
 # Unified controller implementation review
 
-Invitations require a fresh physical press and are not queued during setup.
-The short invitation uses one-button begin / two-button defer, with keyboard Esc
-appended to the defer hint only when available. Defer waits for held releases and
-then another fresh press, rather than suppressing the device for the app session.
+Pads with usable navigation use their default controls immediately. A directly readable pad with incomplete directions can offer setup on a fresh button press. Stick and hat activity cannot open it. The invitation uses one button to begin and two to defer. A surviving pair keeps its own hold time when other inputs change. Deferring a pad lasts until the app exits. Mapping remains available in Options. A keyboard can also dismiss with Esc.
 Keyboard role supports arrows/Enter/Esc and a tap-to-switch, hold-to-select fallback.
 Enter chooses on release to permit two-button chord arbitration. Opening/starting
 holds cannot also select or assign. Separate keyboard Esc works during basics.

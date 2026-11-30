@@ -34,6 +34,6 @@ for rotation in ([],['-rot','left','-logical']):
   for name,script in {
    'keyboard-use':'back; home; pagedown*3; right; shot options; down*2; enter; shot keyboard; down; shot panel; back; shot cancelled',
    'automatic':'wait 2200; shot waiting; raw 1 28; shot keyboard-choice; raw 1 30; shot controller-choice; rawpress 1 30; wait 500; shot role-hold; wait 600; rawrelease 1 30; shot keyboard-basic; rawpress 1 30; wait 1100; rawrelease 1 30; raw 0 304; shot invitation; rawpress 0 304; wait 500; shot begin-hold; wait 600; rawrelease 0 304; shot basic; raw 1 1; shot escaped',
-   'invite-defer':'raw 0 304; rawpress 0 304; rawpress 0 305; wait 500; shot chord-hold; rawrelease 0 305; wait 1100; shot partial-chord; rawrelease 0 304; rawpress 1 30; rawpress 1 31; wait 1100; rawrelease 1 30; rawrelease 1 31; shot deferred; raw 0 304; shot reinvited; raw 1 1; shot escaped'
+   'invite-defer':'raw 0 304; rawpress 0 304; rawpress 0 305; wait 500; shot chord-hold; rawrelease 0 305; wait 1100; shot partial-chord; rawrelease 0 304; rawpress 1 30; rawpress 1 31; wait 1100; rawrelease 1 30; rawrelease 1 31; shot deferred; raw 0 330; shot still-deferred'
   }.items():
    subprocess.run([go,'run','./cmd/mzharness','-controls-auto','-show-beta',*rotation,'-inset',str(inset),'-out',f'out-controls/{name}-{"t" if rotation else "h"}-{inset}','-script',script],check=True)
