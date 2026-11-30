@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.35 — 2026-11-30
+
+- A controller with working MiSTer controls can browse immediately, even with another adapter connected. A pad with incomplete controls offers setup on a button press. Moving a stick or D-pad alone can no longer interrupt browsing with setup. Thanks to Calle81 for reporting the BlisSTer case.
+- Holding two buttons for **Not now** closes controller setup even if a third input comes and goes. That controller stays dismissed until you quit MisterZine. You can still set it up in **Options → Controls → Button mapping**.
+- A controller that uses MiSTer’s button assignments can navigate alongside an adapter whose inputs MisterZine reads directly.
+- Ben Weiss, bitfan2011, DaveTheDaring, Dennis Lam, Deth Slayer, Erik Markuz, ImperishableDani, Peter Bruemmer, Project Orb Weaver, Sergio Avila, Siccudrat, TaylorBat, Trans Witch Reviews and Warren Kabiling join the Patreon supporters in Credits.
+- Refresh the offline catalogue to the November 30 export with 3,586 entries.
+
 ## v1.2.34 — 2026-11-16
 
 - **Options → Data → ROM report** now shows the games with ROM problems instead of a "Rescan card" message. It clears the other filters and the search, sets **Filters → ROM check** to a problem in any version and returns to the list, with the number of games in the status bar. Favorites, Recents, genre and Neo Geo views give way to the first enabled view that shows the whole catalogue. While the background check is running, or when it found nothing to show, the row says so instead. `misterzine/rom_problems.txt` still lists the zip files to add or replace. Thanks to malento for asking what the row was for.

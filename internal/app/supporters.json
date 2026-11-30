@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-16",
+  "updated": "2026-11-30",
   "current": [
     {
       "name": "Aaron de Zeeuw",
@@ -38,36 +38,24 @@
       "since": "2026-11"
     },
     {
-      "name": "andynumbers",
-      "since": "2026-10"
-    },
-    {
-      "name": "Arthur Shingler",
-      "since": "2026-09"
-    },
-    {
       "name": "ayoub mardashti",
       "since": "2026-10"
-    },
-    {
-      "name": "BaronAloha",
-      "since": "2026-09"
     },
     {
       "name": "Ben",
       "since": "2026-09"
     },
     {
-      "name": "Bert",
-      "since": "2026-10"
+      "name": "Ben Weiss",
+      "since": "2026-11"
+    },
+    {
+      "name": "bitfan2011",
+      "since": "2026-11"
     },
     {
       "name": "Bob",
       "since": "2026-09"
-    },
-    {
-      "name": "Bob Loblaw",
-      "since": "2026-10"
     },
     {
       "name": "Brandt Van Rees",
@@ -102,10 +90,6 @@
       "since": "2026-09"
     },
     {
-      "name": "Charles Soell",
-      "since": "2026-10"
-    },
-    {
       "name": "Charlie Murphy",
       "since": "2026-10"
     },
@@ -123,10 +107,6 @@
     },
     {
       "name": "Christopher K Sands",
-      "since": "2026-09"
-    },
-    {
-      "name": "Christopher King",
       "since": "2026-09"
     },
     {
@@ -154,6 +134,10 @@
       "since": "2026-09"
     },
     {
+      "name": "DaveTheDaring",
+      "since": "2026-11"
+    },
+    {
       "name": "David Broadwick",
       "since": "2026-10"
     },
@@ -170,6 +154,14 @@
       "since": "2026-09"
     },
     {
+      "name": "Dennis Lam",
+      "since": "2026-11"
+    },
+    {
+      "name": "Deth Slayer",
+      "since": "2026-11"
+    },
+    {
       "name": "djconcarne",
       "since": "2026-10"
     },
@@ -179,10 +171,6 @@
     },
     {
       "name": "Dong-hyeon Park",
-      "since": "2026-10"
-    },
-    {
-      "name": "Doss",
       "since": "2026-10"
     },
     {
@@ -202,12 +190,12 @@
       "since": "2026-10"
     },
     {
-      "name": "Ethan Dahlstrom",
-      "since": "2026-09"
+      "name": "Erik Markuz",
+      "since": "2026-11"
     },
     {
-      "name": "Fallon",
-      "since": "2026-10"
+      "name": "Ethan Dahlstrom",
+      "since": "2026-09"
     },
     {
       "name": "fandenivoldsk",
@@ -226,15 +214,15 @@
       "since": "2026-10"
     },
     {
-      "name": "Getu",
-      "since": "2026-10"
-    },
-    {
       "name": "Guillermo Tunon",
       "since": "2026-10"
     },
     {
       "name": "Hoby Brenner",
+      "since": "2026-11"
+    },
+    {
+      "name": "ImperishableDani",
       "since": "2026-11"
     },
     {
@@ -264,10 +252,6 @@
     {
       "name": "J",
       "since": "2026-09"
-    },
-    {
-      "name": "J Kaess",
-      "since": "2026-10"
     },
     {
       "name": "Jared Boehm",
@@ -330,10 +314,6 @@
       "since": "2026-10"
     },
     {
-      "name": "José-Manuel Anguita",
-      "since": "2026-10"
-    },
-    {
       "name": "justserii",
       "since": "2026-11"
     },
@@ -352,10 +332,6 @@
     {
       "name": "kobiyashi",
       "since": "2026-09"
-    },
-    {
-      "name": "L",
-      "since": "2026-10"
     },
     {
       "name": "Landork",
@@ -510,6 +486,10 @@
       "since": "2026-10"
     },
     {
+      "name": "Peter Bruemmer",
+      "since": "2026-11"
+    },
+    {
       "name": "Phi Long Tran",
       "since": "2026-11"
     },
@@ -524,6 +504,10 @@
     {
       "name": "Princess Amber",
       "since": "2026-10"
+    },
+    {
+      "name": "Project Orb Weaver",
+      "since": "2026-11"
     },
     {
       "name": "pxa",
@@ -574,10 +558,6 @@
       "since": "2026-10"
     },
     {
-      "name": "Ross Grivell",
-      "since": "2026-10"
-    },
-    {
       "name": "Rudi",
       "since": "2026-11"
     },
@@ -622,6 +602,14 @@
       "since": "2026-10"
     },
     {
+      "name": "Sergio Avila",
+      "since": "2026-11"
+    },
+    {
+      "name": "Siccudrat",
+      "since": "2026-11"
+    },
+    {
       "name": "Sky B",
       "since": "2026-09"
     },
@@ -646,6 +634,10 @@
       "since": "2026-10"
     },
     {
+      "name": "TaylorBat",
+      "since": "2026-11"
+    },
+    {
       "name": "ThatsaVidyaGame",
       "since": "2026-09"
     },
@@ -666,12 +658,12 @@
       "since": "2026-09"
     },
     {
-      "name": "tom2004",
+      "name": "TomSVR",
       "since": "2026-10"
     },
     {
-      "name": "TomSVR",
-      "since": "2026-10"
+      "name": "Trans Witch Reviews",
+      "since": "2026-11"
     },
     {
       "name": "Trevor",
@@ -679,10 +671,6 @@
     },
     {
       "name": "Trey S.",
-      "since": "2026-10"
-    },
-    {
-      "name": "Tyler Moyer",
       "since": "2026-10"
     },
     {
@@ -698,8 +686,8 @@
       "since": "2026-11"
     },
     {
-      "name": "Wolfgang Wolfgang",
-      "since": "2026-09"
+      "name": "Warren Kabiling",
+      "since": "2026-11"
     },
     {
       "name": "Yoshimitsu Ashikaga",
@@ -712,6 +700,41 @@
   ],
   "past": [
     {
+      "name": "andynumbers",
+      "since": "2026-10",
+      "until": "2026-11"
+    },
+    {
+      "name": "Arthur Shingler",
+      "since": "2026-09",
+      "until": "2026-11"
+    },
+    {
+      "name": "BaronAloha",
+      "since": "2026-09",
+      "until": "2026-11"
+    },
+    {
+      "name": "Bert",
+      "since": "2026-10",
+      "until": "2026-11"
+    },
+    {
+      "name": "Bob Loblaw",
+      "since": "2026-10",
+      "until": "2026-11"
+    },
+    {
+      "name": "Charles Soell",
+      "since": "2026-10",
+      "until": "2026-11"
+    },
+    {
+      "name": "Christopher King",
+      "since": "2026-09",
+      "until": "2026-11"
+    },
+    {
       "name": "David",
       "since": "2026-10",
       "until": "2026-11"
@@ -722,7 +745,17 @@
       "until": "2026-11"
     },
     {
+      "name": "Doss",
+      "since": "2026-10",
+      "until": "2026-11"
+    },
+    {
       "name": "Fabien Lafarge",
+      "since": "2026-10",
+      "until": "2026-11"
+    },
+    {
+      "name": "Fallon",
       "since": "2026-10",
       "until": "2026-11"
     },
@@ -737,13 +770,53 @@
       "until": "2026-11"
     },
     {
+      "name": "Getu",
+      "since": "2026-10",
+      "until": "2026-11"
+    },
+    {
       "name": "Imran Ladha",
+      "since": "2026-10",
+      "until": "2026-11"
+    },
+    {
+      "name": "J Kaess",
+      "since": "2026-10",
+      "until": "2026-11"
+    },
+    {
+      "name": "José-Manuel Anguita",
+      "since": "2026-10",
+      "until": "2026-11"
+    },
+    {
+      "name": "L",
       "since": "2026-10",
       "until": "2026-11"
     },
     {
       "name": "Lon Seidman / Lon.TV",
       "since": "2026-10",
+      "until": "2026-11"
+    },
+    {
+      "name": "Ross Grivell",
+      "since": "2026-10",
+      "until": "2026-11"
+    },
+    {
+      "name": "tom2004",
+      "since": "2026-10",
+      "until": "2026-11"
+    },
+    {
+      "name": "Tyler Moyer",
+      "since": "2026-10",
+      "until": "2026-11"
+    },
+    {
+      "name": "Wolfgang Wolfgang",
+      "since": "2026-09",
       "until": "2026-11"
     },
     {
