@@ -4,6 +4,7 @@ package mister
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -125,6 +126,9 @@ func ActiveTTY() string {
 	return strings.TrimSpace(string(b))
 }
 
+// ErrConsoleSwitchTimeout means Linux accepted the request but kept the previous console active.
+var ErrConsoleSwitchTimeout = errors.New("console did not switch")
+
 // Chvt switches to console n and waits up to two seconds for the switch.
 // The kernel drops the request while the front console is in graphics mode
 // with nobody owning VT switching, which is how a frontend such as Degauss
@@ -142,7 +146,7 @@ func Chvt(n int) error {
 	}
 	want := fmt.Sprintf("tty%d", n)
 	if !awaitConsole(want, ActiveTTY, time.Sleep, 2*time.Second) {
-		return fmt.Errorf("console did not switch to %s in 2s (still %s: another program holds the screen?)", want, ActiveTTY())
+		return fmt.Errorf("%w to %s in 2s (active %s, graphics mode detected: %t)", ErrConsoleSwitchTimeout, want, ActiveTTY(), ConsoleGraphics("/dev/tty0"))
 	}
 	return nil
 }

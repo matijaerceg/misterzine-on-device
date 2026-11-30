@@ -5,15 +5,21 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/matijaerceg/misterzine-on-device/internal/platform/mister"
 )
 
 func TestDisableLauncherPreservesOtherBootHooks(t *testing.T) {
@@ -387,6 +393,60 @@ func TestMenuRestoreWaitsForUpdateAndRespectsCoreChanges(t *testing.T) {
 			}
 			if strings.Count(logs.String(), "waiting for updater") != 1 {
 				t.Fatal("wait logging missing or repeated")
+			}
+		})
+	}
+}
+
+func TestMenuConsoleHandoff(t *testing.T) {
+	t.Setenv("MISTERZINE_UPDATER_SCOPE", t.TempDir())
+	denied := mister.ErrConsoleSwitchTimeout
+	ioErr := errors.New("device unavailable")
+	for _, tc := range []struct {
+		name            string
+		park, take      []error
+		cancelAfter     string
+		keyErr, wantErr error
+		want            []string
+	}{
+		{name: "ready", want: []string{"tty3", "F9", "tty2"}},
+		{name: "cold boot drops both switches once", park: []error{denied, nil}, take: []error{denied, nil}, want: []string{"tty3", "tty3", "F9", "tty2", "tty2"}},
+		{name: "stuck on initial tty1 never acknowledges F9", park: []error{denied, denied, denied, denied}, wantErr: denied, want: []string{"tty3", "tty3", "tty3", "tty3"}},
+		{name: "tty2 held after F9", take: []error{denied, denied, denied, denied}, wantErr: denied, want: []string{"tty3", "F9", "tty2", "tty2", "tty2", "tty2"}},
+		{name: "unavailable device", park: []error{ioErr}, wantErr: ioErr, want: []string{"tty3"}},
+		{name: "selection changes while held", park: []error{denied}, cancelAfter: "tty3", wantErr: errHandoffCanceled, want: []string{"tty3"}},
+		{name: "selection changes after F9", cancelAfter: "F9", wantErr: errHandoffCanceled, want: []string{"tty3", "F9"}},
+		{name: "keyboard disconnected", keyErr: ioErr, wantErr: ioErr, want: []string{"tty3", "F9"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []string
+			active := "tty1"
+			failures := map[int][]error{2: tc.take, 3: tc.park}
+			c := menuConsole{
+				lg:      log.New(io.Discard, "", 0),
+				current: func() bool { return len(calls) == 0 || calls[len(calls)-1] != tc.cancelAfter },
+				pause:   func(time.Duration) {},
+				active:  func() string { return active },
+				pressF9: func() error {
+					calls = append(calls, "F9")
+					active = "tty1"
+					return tc.keyErr
+				},
+				switchTo: func(n int) error {
+					tty := fmt.Sprintf("tty%d", n)
+					calls = append(calls, tty)
+					if pending := failures[n]; len(pending) > 0 {
+						failures[n] = pending[1:]
+						if pending[0] != nil {
+							return pending[0]
+						}
+					}
+					active = tty
+					return nil
+				},
+			}
+			if err := c.open(); !errors.Is(err, tc.wantErr) || !reflect.DeepEqual(calls, tc.want) {
+				t.Fatalf("open: %v, calls %v; want %v, %v", err, calls, tc.wantErr, tc.want)
 			}
 		})
 	}

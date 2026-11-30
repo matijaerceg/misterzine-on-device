@@ -591,7 +591,11 @@ func watch() int {
 	exe, _ := os.Executable()
 	runningBinary, _ := os.Stat("/proc/self/exe")
 	nextBinaryCheck := time.Now()
-	warmCache()
+	if coreName() == "misterzine" {
+		lg.Print("watch: MisterZine already selected at launcher startup; skipping cache warmup")
+	} else {
+		warmCache()
+	}
 	if first := firstWatcherSinceBoot(); first && launcherEnabled() && watchSettings().OpenAtBoot {
 		lg.Printf("watch: open at boot: waiting for the menu")
 		if awaitMenuAtBoot(coreName, time.Sleep, 2*time.Minute) {
@@ -663,7 +667,7 @@ func watch() int {
 			continue
 		}
 		lg.Printf("watch: misterzine selected in the menu")
-		if s, _ := updater.Read(filepath.Dir(pidFile)); !s.Active() && updater.OtherScript() {
+		if externalUpdaterRunning() {
 			lg.Printf("watch: another updater is running; finish it before opening MisterZine")
 			continue // leave its script console and /tmp/script untouched
 		}
@@ -678,9 +682,9 @@ func watch() int {
 		os.Remove(launchedFile)
 		if err := runFromMenu(lg, kbd, resume, handled); err != nil {
 			lg.Printf("watch: %v", err)
-			if errors.Is(err, errZaparooConsole) {
+			if errors.Is(err, errZaparooConsole) || errors.Is(err, errHandoffCanceled) {
 				resume = false
-				continue // another client may own the screen; don't reload Menu
+				continue // the current selection or another client owns the screen
 			}
 		}
 		resume = false
@@ -897,8 +901,25 @@ func runScriptFromMenu(lg *log.Logger, kbd *mister.VKeyboard, resume bool, selec
 			return err
 		}
 		lg.Printf("watch: console open under Console Mode's Main, no F9 needed: active %s, fb mode %q", mister.ActiveTTY(), mister.SysfsMode())
-	} else if err := openConsoleF9(lg, kbd); err != nil {
-		return err
+	} else {
+		current := func() bool {
+			if filepath.Dir(entry) == pilotRoot {
+				return coreName() == menuCore
+			}
+			st, err := os.Stat(corenameFile)
+			return err == nil && st.ModTime().Equal(selected) && coreName() == "misterzine"
+		}
+		console := menuConsole{
+			lg:       lg,
+			switchTo: mister.Chvt,
+			active:   mister.ActiveTTY,
+			pressF9:  func() error { return kbd.Press(mister.KeyF9) },
+			pause:    time.Sleep,
+			current:  current,
+		}
+		if err := console.open(); err != nil {
+			return err
+		}
 	}
 	args := ""
 	if resume {
@@ -942,31 +963,62 @@ func unwedgeMain(lg *log.Logger) {
 	}
 }
 
-// openConsoleF9 is Remote's trick for the stock Main: park on tty3, press
-// F9 until Main switches to tty1 (its console), then take tty2.
-func openConsoleF9(lg *log.Logger, kbd *mister.VKeyboard) error {
-	if err := mister.Chvt(3); err != nil {
-		lg.Printf("watch: %v", err)
-	}
-	opened := false
-	presses := 0
-	for i := 0; i < 20; i++ {
-		kbd.Press(mister.KeyF9)
-		presses++
-		time.Sleep(60 * time.Millisecond)
-		if mister.ActiveTTY() == "tty1" {
-			opened = true
-			break
+var errHandoffCanceled = errors.New("console handoff canceled")
+
+// Main handles F9 by selecting tty1 and toggling the framebuffer. Only a
+// transition from a confirmed different console can acknowledge that key.
+type menuConsole struct {
+	lg       *log.Logger
+	switchTo func(int) error
+	active   func() string
+	pressF9  func() error
+	pause    func(time.Duration)
+	current  func() bool
+}
+
+func (c menuConsole) switchWhileSelected(n int) error {
+	// A dropped VT_ACTIVATE is not queued. Reissue just this switch so
+	// releasing the console can complete the same selection without another F9.
+	for attempt := 1; ; attempt++ {
+		if !c.current() {
+			return fmt.Errorf("%w: menu selection changed", errHandoffCanceled)
 		}
+		if attempt > 1 && externalUpdaterRunning() {
+			return fmt.Errorf("%w: another updater is running", errHandoffCanceled)
+		}
+		err := c.switchTo(n)
+		if !errors.Is(err, mister.ErrConsoleSwitchTimeout) || attempt == 4 {
+			return err
+		}
+		c.lg.Printf("watch: %v; retrying switch (%d/4)", err, attempt+1)
 	}
-	if !opened {
-		return fmt.Errorf("could not open the console (F9 pressed %d times, active %s)", presses, mister.ActiveTTY())
-	}
-	if err := mister.Chvt(2); err != nil {
+}
+
+func (c menuConsole) open() error {
+	if err := c.switchWhileSelected(3); err != nil {
 		return err
 	}
-	lg.Printf("watch: console open after %d F9 press(es): active %s, fb mode %q", presses, mister.ActiveTTY(), mister.SysfsMode())
-	return nil
+	for presses := 1; presses <= 20; presses++ {
+		if !c.current() {
+			return fmt.Errorf("%w: menu selection changed", errHandoffCanceled)
+		}
+		if err := c.pressF9(); err != nil {
+			return fmt.Errorf("sending F9: %w", err)
+		}
+		c.pause(60 * time.Millisecond)
+		if c.active() != "tty1" {
+			continue
+		}
+		if err := c.switchWhileSelected(2); err != nil {
+			return err
+		}
+		if !c.current() {
+			return fmt.Errorf("%w: menu selection changed", errHandoffCanceled)
+		}
+		c.lg.Printf("watch: console open after %d F9 press(es): active %s, fb mode %q", presses, c.active(), mister.SysfsMode())
+		return nil
+	}
+	return fmt.Errorf("could not open the console (F9 pressed 20 times, active %s)", c.active())
 }
 
 // The idle launcher may be an old inode after Downloader replaced the file.
@@ -977,6 +1029,12 @@ func binaryReplaced(path string, running os.FileInfo) bool {
 	}
 	current, err := os.Stat(path)
 	return err == nil && current.Mode().IsRegular() && !os.SameFile(running, current)
+}
+
+// The UI may reopen to its own update screen; an external updater owns the console.
+func externalUpdaterRunning() bool {
+	s, _ := updater.Read(filepath.Dir(pidFile))
+	return !s.Active() && updater.OtherScript()
 }
 
 func launcherUpdateActive() bool {
