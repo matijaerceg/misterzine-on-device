@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.37 — 2026-12-01
+
+- Read MiSTer’s newer v4 controller layouts, including saved button choices on Bluetooth pads. Existing v3 layouts still work.
+- A second controller can browse through MiSTer while MisterZine reads an adapter directly. Changing controllers while holding a direction also releases it correctly. Thanks to Calle81 for reporting the DualSense and BlisSTer setup.
+- Refresh the offline catalogue to the December 1 18:29 UTC export with 3,617 entries.
+
 ## v1.2.36 — 2026-11-30
 
 - Opening MisterZine Arcade just after power-on could change the screen resolution and leave the MiSTer menu in control. The launcher now retries a temporary screen-switch failure and checks that MiSTer actually handed over the screen. An entry already selected at startup opens before the launcher warms its cache. Thanks to Malento for reporting this.
