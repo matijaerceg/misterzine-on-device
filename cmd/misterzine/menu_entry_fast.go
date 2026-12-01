@@ -23,13 +23,17 @@ const (
 // MiSTer passes the loaded RBF and outer MGL to the per-core Main override.
 // Reusing that MGL would dispatch this script again. The inner entry's
 // original setname preserves the user's [MisterZine] settings.
-const quickStartShell = `#!/bin/sh
+func quickStartShell(entry string) string {
+	return `#!/bin/sh
 app=/media/fat/misterzine
-if [ -r "$app/` + quickStartInner + `" ] && ` + quickStartEnv + `=1 "$app/misterzine" launcher start; then
+case "$1" in /*) rbf=$1;; *) rbf=/media/fat/$1;; esac
+case "$2" in /*) xml=$2;; *) xml=/media/fat/$2;; esac
+if [ "$rbf" -ef /media/fat/menu.rbf ] && [ "$xml" -ef "` + entry + `" ] && [ -r "$app/` + quickStartInner + `" ] && ` + quickStartEnv + `=1 "$app/misterzine" launcher start; then
 	exec /media/fat/MiSTer "$1" "$app/` + quickStartInner + `"
 fi
 exec /media/fat/MiSTer "$1"
 `
+}
 
 func isMisterZineEntry(core string) bool { return core == "misterzine" || core == quickStartName }
 
@@ -37,11 +41,15 @@ func ensureQuickStartFiles(appDir string) error {
 	if err := writeMGLBody(filepath.Join(appDir, quickStartInner), mglBody); err != nil {
 		return err
 	}
-	return writeMenuFile(filepath.Join(appDir, quickStartScript), quickStartShell, 0755)
+	return writeMenuFile(filepath.Join(appDir, quickStartScript), quickStartShell(menuMGL()), 0755)
+}
+
+func primaryQuickStart(ini string, alt int) bool {
+	return alt == 0 && quickStartConfigured(ini)
 }
 
 func installedMenuEntry(ini string, alt int, appDir string) string {
-	if alt == 0 && quickStartConfigured(ini) && ensureQuickStartFiles(appDir) == nil {
+	if primaryQuickStart(ini, alt) && ensureQuickStartFiles(appDir) == nil {
 		return strings.Replace(mglBody, ">misterzine<", ">"+quickStartName+"<", 1)
 	}
 	return menuEntryBody(frontendMenuCore(mister.ReadIni(ini).Main, fileExists))

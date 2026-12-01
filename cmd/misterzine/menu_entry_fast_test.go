@@ -37,23 +37,35 @@ func TestQuickStartHelperPreservesRBFAndFallsBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	run := func(want string) {
-		t.Helper()
-		out, err := exec.Command(script, "some path/menu.rbf", "/outer.mgl").CombinedOutput()
-		if err != nil || string(out) != want {
-			t.Fatalf("dispatch got %q (%v), want %q", out, err, want)
+	rbf := filepath.Join(card, "menu.rbf")
+	outer := filepath.Join(card, filepath.Base(menuMGL()))
+	foreign := filepath.Join(card, "foreign.mgl")
+	otherRBF := filepath.Join(card, "other.rbf")
+	for _, path := range []string{rbf, outer, foreign, otherRBF} {
+		if err := os.WriteFile(path, nil, 0644); err != nil {
+			t.Fatal(err)
 		}
 	}
-	rbf := "some path/menu.rbf\n"
+	run := func(rbf, xml, want string) {
+		t.Helper()
+		out, err := exec.Command(script, rbf, xml).CombinedOutput()
+		if err != nil || string(out) != want {
+			t.Fatalf("dispatch %q %q got %q (%v), want %q", rbf, xml, out, err, want)
+		}
+	}
 	inner := filepath.Join(app, quickStartInner)
-	run(rbf + inner + "\n")
+	run(rbf, outer, rbf+"\n"+inner+"\n")
+	run("menu.rbf", filepath.Base(outer), "menu.rbf\n"+inner+"\n")
+	run(rbf, foreign, rbf+"\n")
+	run(otherRBF, outer, otherRBF+"\n")
+	run(rbf, "", rbf+"\n")
 	t.Setenv("STOP_LAUNCH", "1")
-	run(rbf)
+	run(rbf, outer, rbf+"\n")
 	t.Setenv("STOP_LAUNCH", "")
 	if err := os.Remove(inner); err != nil {
 		t.Fatal(err)
 	}
-	run(rbf)
+	run(rbf, outer, rbf+"\n")
 }
 
 func TestQuickStartFilesAreStableAndExecutable(t *testing.T) {

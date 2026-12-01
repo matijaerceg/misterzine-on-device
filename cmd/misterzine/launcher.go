@@ -260,9 +260,13 @@ func launcherCmd(args []string) int {
 		}
 		return 0
 	case "start":
-		// A stale quick shortcut must return to Menu if the entry was disabled.
-		if os.Getenv(quickStartEnv) == "1" && (!launcherEnabled() || !fileExists(menuMGL())) {
-			return 1
+		// A menu entry can outlast a settings change or the INI that enabled it.
+		// Check the active configuration before handing the display to the app.
+		if os.Getenv(quickStartEnv) == "1" {
+			ini, alt := mister.ActiveIni("/media/fat")
+			if !primaryQuickStart(ini, alt) || !launcherEnabled() || !fileExists(menuMGL()) {
+				return 1
+			}
 		}
 		return launcherStart()
 	case "stop":
