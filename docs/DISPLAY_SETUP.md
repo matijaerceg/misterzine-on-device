@@ -3,7 +3,7 @@
 Choose the connection you use before opening MisterZine for the first time.
 Games can display correctly while MisterZine still needs a display setting:
 its interface uses MiSTer's Linux screen output, which takes a different path
-from a game core's picture. MisterZine does not rewrite MiSTer.ini.
+from a game core's picture. You can adjust those display settings in MiSTer.ini.
 
 | Your connection | Setup |
 |---|---|
