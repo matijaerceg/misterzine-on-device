@@ -1,8 +1,9 @@
-**Bluetooth controllers and MiSTer’s newer button layouts**
+**Better reports for startup delays**
 
-- MisterZine Arcade now reads saved v4 controller layouts. It also keeps listening to buttons that MiSTer forwards when another controller adapter is plugged in. This addresses the Bluetooth DualSense and BlisSTer setup reported by Calle81.
-- Changing controllers while holding a direction now lets scrolling stop when you release it.
+If MisterZine takes a long time to open, or the MiSTer menu stays on screen, **Options → Troubleshooting → Send a report** can now show where startup stalled. Once MisterZine opens, send a report and share the short code. The log can capture the earlier attempt without making you repeat it.
 
-Update through **Update All** or **Update MisterZine only**. You can keep your existing button assignments.
+Proposed fixes for a stuck screen after leaving Capcom vs. SNK 2 or Marvel vs. Capcom 2 are up for review in the two Pinedra game launchers. [Capcom vs. SNK 2](https://github.com/gibletto/cvs2-naomi-dc/pull/10) · [Marvel vs. Capcom 2](https://github.com/gibletto/mvc2-naomi-dc/pull/31)
 
-[Full changelog](https://github.com/matijaerceg/misterzine-on-device/blob/v1.2.37/CHANGELOG.md#v1237--2026-12-01) · [Installation guide](https://github.com/matijaerceg/misterzine-on-device#install-once)
+Update through **Update All** or **Update MisterZine only**.
+
+[Full changelog](https://github.com/matijaerceg/misterzine-on-device/blob/v1.2.38/CHANGELOG.md#v1238--2026-12-01) · [Installation guide](https://github.com/matijaerceg/misterzine-on-device#install-once)

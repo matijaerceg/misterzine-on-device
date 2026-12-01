@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.38 — 2026-12-01
+
+- Startup reports now show how long MiSTer had been on when the launcher started, when it saw the menu selection, and when MisterZine drew its first frame. Each entry also records whether a local network link and an IPv4 default route were available.
+- If the screen stays on the MiSTer menu, the launcher records the last three distinct cores it observed. When a screen switch times out, it also checks which running programs have the active terminal or framebuffer open, or the framebuffer mapped. It gathers that information in the background while the launcher retries.
+
 ## v1.2.37 — 2026-12-01
 
 - Read MiSTer’s newer v4 controller layouts, including saved button choices on Bluetooth pads. Existing v3 layouts still work.
