@@ -513,6 +513,7 @@ func run(root, card, iniPath, debugAddr string, resume bool) (code int) {
 	}
 	h.present()
 	lg.Printf("first frame at %v", time.Since(t0).Round(time.Millisecond))
+	logLaunchStage(lg, "first frame", time.Time{})
 
 	h.debugEnabled = debugAddr != ""
 	h.fb.MeasureTiming = h.debugEnabled

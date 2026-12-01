@@ -581,6 +581,7 @@ func watch() int {
 	os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0644)
 	defer removeWatcherPID(pidFile, os.Getpid())
 	lg.Printf("watch: started, pid %d", os.Getpid())
+	logLaunchStage(lg, "watcher started", time.Time{})
 	// The menu entry is Setup's to create, not the database's, so a card
 	// that has not run Setup shows no entry rather than one that loads the
 	// menu core over nothing. An update run removes the copy the database
@@ -670,6 +671,7 @@ func watch() int {
 			continue
 		}
 		lg.Printf("watch: misterzine selected in the menu; observed cores %q", recent)
+		logLaunchStage(lg, "menu selection observed", handled)
 		if externalUpdaterRunning() {
 			lg.Printf("watch: another updater is running; finish it before opening MisterZine")
 			continue // leave its script console and /tmp/script untouched

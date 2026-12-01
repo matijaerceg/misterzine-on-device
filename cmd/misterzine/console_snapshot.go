@@ -30,10 +30,8 @@ func (names *observedCores) observe(name string) {
 // this snapshot nor the absence of matches establishes screen ownership.
 func consoleSnapshot(proc, tty string) string {
 	uptime := "unknown"
-	if b, err := os.ReadFile(filepath.Join(proc, "uptime")); err == nil {
-		if f := strings.Fields(string(b)); len(f) > 0 {
-			uptime = f[0] + "s"
-		}
+	if up := bootUptime(proc); up >= 0 {
+		uptime = fmt.Sprintf("%.2fs", up.Seconds())
 	}
 	entries, err := os.ReadDir(proc)
 	if err != nil {
