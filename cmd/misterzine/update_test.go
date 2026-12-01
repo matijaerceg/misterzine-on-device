@@ -133,7 +133,9 @@ func TestMissingUpdateStatusDoesNotStrandDeadRun(t *testing.T) {
 	if h.updateRunning || h.a.UpdateState().Status != "interrupted" {
 		t.Fatal("dead startup remained active")
 	}
-	if logs.Len() == 0 {
+	// Recovery starts background checks that can keep writing to the logger.
+	h.lg.SetOutput(io.Discard)
+	if !strings.Contains(logs.String(), "update status: "+os.ErrNotExist.Error()) {
 		t.Fatal("lost active status was not logged")
 	}
 	h.a.Handle(platform.Event{Key: platform.KeyBack, Pressed: true, At: time.Now()})
