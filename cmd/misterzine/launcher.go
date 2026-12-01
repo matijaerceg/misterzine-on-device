@@ -921,7 +921,7 @@ func runScriptFromMenu(lg *log.Logger, kbd *mister.VKeyboard, resume bool, selec
 			pressF9:    func() error { return kbd.Press(mister.KeyF9) },
 			pause:      time.Sleep,
 			current:    current,
-			logTimeout: func(tty string) { lg.Printf("watch: %s", consoleSnapshot("/proc", tty)) },
+			logTimeout: func(tty string) { logConsoleSnapshot(lg, "/proc", tty) },
 		}
 		if err := console.open(); err != nil {
 			return err
@@ -998,9 +998,6 @@ func (c menuConsole) switchWhileSelected(n int) error {
 	// releasing the console can complete the same selection without another F9.
 	for attempt := 1; ; attempt++ {
 		err := c.switchTo(n)
-		if attempt == 1 && errors.Is(err, mister.ErrConsoleSwitchTimeout) && c.logTimeout != nil {
-			c.logTimeout(c.active())
-		}
 		// Chvt can take two seconds. A newer selection or updater owns the
 		// screen even if our outstanding switch succeeded or finally expired.
 		if canceled := c.checkOwner(); canceled != nil {
@@ -1008,6 +1005,9 @@ func (c menuConsole) switchWhileSelected(n int) error {
 		}
 		if !errors.Is(err, mister.ErrConsoleSwitchTimeout) || attempt == 4 {
 			return err
+		}
+		if attempt == 1 && c.logTimeout != nil {
+			c.logTimeout(c.active())
 		}
 		c.lg.Printf("watch: %v; retrying switch (%d/4)", err, attempt+1)
 	}

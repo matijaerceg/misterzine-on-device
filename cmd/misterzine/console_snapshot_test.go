@@ -3,12 +3,47 @@
 package main
 
 import (
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestBusyConsoleSnapshotDoesNotQueueOrBlock(t *testing.T) {
+	root := t.TempDir()
+	r, w := io.Pipe()
+	defer r.Close()
+	defer w.Close()
+	lg := log.New(w, "", 0)
+	done := make(chan struct{})
+	go func() {
+		// The first log write cannot finish until this test reads the pipe.
+		for range 100 {
+			logConsoleSnapshot(lg, root, "tty2")
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("snapshot held up the retry path")
+	}
+	read := make(chan string, 1)
+	go func() {
+		data, _ := io.ReadAll(r)
+		read <- string(data)
+	}()
+	consoleScan.Lock() // the one accepted scan and its log write have finished
+	consoleScan.Unlock()
+	w.Close()
+	if out := <-read; strings.Count(out, "after switch timeout") != 1 {
+		t.Errorf("wanted one snapshot, got %q", out)
+	}
+}
 
 func TestObservedCores(t *testing.T) {
 	var got observedCores
