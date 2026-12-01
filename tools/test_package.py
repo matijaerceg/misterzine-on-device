@@ -56,6 +56,35 @@ class PackageTest(unittest.TestCase):
                 self.assertTrue(marker.exists(), path + ": " + result.stderr)
             self.assertEqual((app / "setup-called").read_text(), "launcher enable\n")
 
+    @unittest.skipUnless(os.name == "posix", "MiSTer Scripts terminal")
+    def test_setup_does_not_open_old_uninstaller_during_partial_update(self):
+        import pty
+        with tempfile.TemporaryDirectory() as tmp:
+            card = Path(tmp)
+            app = card / "misterzine"
+            app.mkdir()
+            binary = app / "misterzine"
+            binary.write_text("#!/bin/sh\nexit 0\n")
+            binary.chmod(0o755)
+            setup = card / "Setup.sh"
+            source = Path(__file__).resolve().parents[1] / "deploy/Scripts/MisterZine-Setup.sh"
+            setup.write_text(source.read_text().replace("/media/fat", str(card)))
+            marker = app / "operation"
+            helper = app / "maintenance.py"
+            # Older maintenance.py ignored argv and opened the uninstall UI.
+            old = "from pathlib import Path\nif __name__ == '__main__':\n    Path(" + repr(str(marker)) + ").write_text('uninstall')\n"
+            master, slave = pty.openpty()
+            try:
+                helper.write_text(old)
+                subprocess.run(["bash", str(setup)], stdin=slave, capture_output=True, timeout=5, check=True)
+                self.assertFalse(marker.exists(), "Setup entered the previous release's uninstall UI")
+                helper.write_text("import sys\ndef setup_quick_start(card): pass\ndef main():\n    open(" + repr(str(marker)) + ", 'w').write(sys.argv[1])\n")
+                subprocess.run(["bash", str(setup)], stdin=slave, capture_output=True, timeout=5, check=True)
+                self.assertEqual(marker.read_text(), "setup-quick-start")
+            finally:
+                os.close(master)
+                os.close(slave)
+
     def test_exact_assets_and_no_user_state(self):
         with tempfile.TemporaryDirectory(prefix="mz-package-") as tmp:
             directory = Path(tmp)
