@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -139,8 +140,15 @@ func TestOldWatcherCannotRemoveNewWatcherPID(t *testing.T) {
 	}
 }
 
+// Keep the real watcher's kernel argv while running the helper in a test binary.
+func init() {
+	if os.Getenv("MZ_WATCH_TEST_ROLE") != "" && len(os.Args) == 3 && os.Args[1] == "launcher" && os.Args[2] == "watch" {
+		os.Args = []string{os.Args[0], "-test.run=^TestWatcherStopHelper$"}
+	}
+}
+
 func launcherHelper(ctx context.Context, role, dir string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestWatcherStopHelper$", "watch-test")
+	cmd := exec.CommandContext(ctx, os.Args[0], "launcher", "watch")
 	cmd.Env = append(os.Environ(), "MZ_WATCH_TEST_ROLE="+role, "MZ_WATCH_TEST_DIR="+dir)
 	return cmd
 }
@@ -158,6 +166,17 @@ func TestWatcherStopHelper(t *testing.T) {
 		if watcherPIDFrom(path) == 0 {
 			t.Fatal("app lost its owning watcher")
 		}
+		return
+	}
+	if role == "started" {
+		registered, err := registerWatcher(filepath.Join(dir, "lock"), path)
+		if err != nil || !registered {
+			t.Fatalf("duplicate or failed registration: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "started-"+strconv.Itoa(os.Getpid())), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(10 * time.Second)
 		return
 	}
 	if err := os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())), 0644); err != nil {
@@ -180,6 +199,66 @@ func TestWatcherStopHelper(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, "menu-restored"), []byte("ok"), 0644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestConcurrentLauncherStarts(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MZ_WATCH_TEST_ROLE", "started")
+	t.Setenv("MZ_WATCH_TEST_DIR", dir)
+	pidPath := filepath.Join(dir, "watch.pid")
+	defer stopWatcher(pidPath)
+	var group sync.WaitGroup
+	start := make(chan struct{})
+	for range 12 {
+		group.Go(func() {
+			<-start
+			if err := startWatcher(filepath.Join(dir, "lock"), pidPath, filepath.Join(dir, "watch.log")); err != nil {
+				t.Errorf("launcher start: %v", err)
+			}
+		})
+	}
+	close(start)
+	group.Wait()
+	pid := watcherPIDFrom(pidPath)
+	if pid == 0 {
+		t.Fatal("no watcher registered")
+	}
+	for deadline := time.Now().Add(3 * time.Second); !fileExists(filepath.Join(dir, "started-"+strconv.Itoa(pid))); {
+		if time.Now().After(deadline) {
+			t.Fatal("registered watcher did not start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	started, _ := filepath.Glob(filepath.Join(dir, "started-*"))
+	if len(started) != 1 || appRunning([]int{pid}) || !appRunning([]int{pid, os.Getpid()}) {
+		t.Fatalf("wanted one watcher, separate from the UI; got %v", started)
+	}
+}
+
+func TestWatcherPIDRejectsOtherProcess(t *testing.T) {
+	dir := t.TempDir()
+	// An unrelated program can have exactly the same arguments as a watcher.
+	if err := os.WriteFile(filepath.Join(dir, "launcher"), []byte("read line\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "launcher", "watch")
+	cmd.Dir = dir
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	path := filepath.Join(dir, "watch.pid")
+	if err := os.WriteFile(path, []byte(strconv.Itoa(cmd.Process.Pid)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if watcherPIDFrom(path) != 0 || appRunning([]int{cmd.Process.Pid}) {
+		t.Fatal("unrelated process accepted as a watcher")
 	}
 }
 

@@ -3,12 +3,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -131,9 +131,9 @@ func TestMenuEntryStatus(t *testing.T) {
 		t.Fatalf("set-up card:\n%s", got)
 	}
 
-	// the helper is known by "watch" on its command line; the trailing
-	// true keeps sh from exec'ing sleep in its place
-	helper := exec.Command("sh", "-c", "sleep 30; true", "watch")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	helper := launcherHelper(ctx, "idle", root)
 	if err := helper.Start(); err != nil {
 		t.Fatal(err)
 	}

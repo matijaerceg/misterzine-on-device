@@ -40,6 +40,7 @@ const (
 	legacyMGL     = "/media/fat/MisterZine.mgl" // the entry's old name
 	mglBody       = "<mistergamedescription>\n\t<rbf>menu</rbf>\n\t<setname>misterzine</setname>\n</mistergamedescription>\n"
 	pidFile       = "/media/fat/misterzine/watch.pid"
+	watcherLock   = "/tmp/misterzine-launcher.lock"
 	watchLog      = "/media/fat/misterzine/watch.log"
 	corenameFile  = "/tmp/CORENAME"
 	launchedFile  = "/media/fat/misterzine/launched" // written by the app right before it loads a core
@@ -493,40 +494,128 @@ func watcherPIDFrom(path string) int {
 	if pid <= 0 {
 		return 0
 	}
-	if err := syscall.Kill(pid, 0); err != nil {
+	args := processArgs(pid)
+	if len(args) != 3 || args[1] != "launcher" || args[2] != "watch" {
 		return 0
 	}
-	cmd, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
-	if err != nil || !bytes.Contains(cmd, []byte("watch")) {
-		return 0
+	// A watcher keeps its original argv[0] when Downloader replaces its
+	// executable. Accept the installed program and a separate development
+	// build started by this executable.
+	self, _ := os.Executable()
+	installed := filepath.Join(filepath.Dir(path), "misterzine")
+	if args[0] == self || args[0] == installed {
+		return pid
 	}
-	return pid
+	exe, _ := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	exe = strings.TrimSuffix(exe, " (deleted)")
+	if exe == self || exe == installed {
+		return pid
+	}
+	return 0
+}
+
+func processArgs(pid int) []string {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if err != nil || len(b) == 0 {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
+}
+
+func appRunning(pids []int) bool {
+	for _, pid := range pids {
+		args := processArgs(pid)
+		if len(args) == 0 {
+			continue
+		}
+		if len(args) > 1 {
+			switch args[1] {
+			case "launcher", "console-restore", "update-worker", "pilot-watch", "-version", "--version", "-h", "--help":
+				continue
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // launcherStart spawns the watcher detached, once.
 func launcherStart() int {
-	if launcherEnabled() {
+	if !fileExists(menuMGL()) && launcherEnabled() {
 		ensureMGL()
 	}
-	if watcherPID() > 0 {
-		return 0
-	}
-	exe, err := os.Executable()
-	if err != nil {
+	if err := startWatcher(watcherLock, pidFile, watchLog); err != nil {
 		fmt.Println("start:", err)
 		return 1
 	}
-	rotateLog(watchLog)
-	lg, _ := os.OpenFile(watchLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	return 0
+}
+
+func lockWatcher(path string) (*os.File, error) {
+	// Never unlink an active lock file: a concurrent opener must share its
+	// inode. /tmp clears it on boot, and closing the descriptor unlocks it.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+		if err != syscall.EINTR {
+			break
+		}
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func startWatcher(lockPath, pidPath, logPath string) error {
+	lock, err := lockWatcher(lockPath)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if watcherPIDFrom(pidPath) != 0 {
+		return nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	rotateLog(logPath)
+	lg, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		return err
+	}
+	defer lg.Close()
 	cmd := exec.Command(exe, "launcher", "watch")
 	cmd.Stdout, cmd.Stderr = lg, lg
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
-		fmt.Println("start:", err)
-		return 1
+		return err
 	}
-	os.WriteFile(pidFile, []byte(strconv.Itoa(cmd.Process.Pid)), 0644)
-	return 0
+	if err := os.WriteFile(pidPath, []byte(strconv.Itoa(cmd.Process.Pid)), 0644); err != nil {
+		cmd.Process.Kill()
+		cmd.Wait()
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+// A direct invocation and an exec after an update must use the same
+// registration as launcher start. Never truncate the PID during another start.
+func registerWatcher(lockPath, pidPath string) (bool, error) {
+	lock, err := lockWatcher(lockPath)
+	if err != nil {
+		return false, err
+	}
+	defer lock.Close()
+	if pid := watcherPIDFrom(pidPath); pid != 0 {
+		return pid == os.Getpid(), nil
+	}
+	return true, os.WriteFile(pidPath, []byte(strconv.Itoa(os.Getpid())), 0644)
 }
 
 // processAncestor follows the actual parent chain, including the login shell
@@ -578,7 +667,12 @@ func removeWatcherPID(path string, pid int) {
 // watch is the resident loop.
 func watch() int {
 	lg := log.New(os.Stdout, "", log.Ltime)
-	os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0644)
+	if active, err := registerWatcher(watcherLock, pidFile); err != nil {
+		lg.Printf("watch: register: %v", err)
+		return 1
+	} else if !active {
+		return 0
+	}
 	defer removeWatcherPID(pidFile, os.Getpid())
 	lg.Printf("watch: started, pid %d", os.Getpid())
 	logLaunchStage(lg, "watcher started", time.Time{})
@@ -666,7 +760,7 @@ func watch() int {
 			continue
 		}
 		handled = st.ModTime()
-		if out, _ := exec.Command("pidof", "misterzine").Output(); len(strings.Fields(string(out))) > 1 {
+		if appRunning(pidsOf("misterzine")) {
 			lg.Printf("watch: CORENAME says misterzine and the app is already running; leaving it")
 			continue
 		}
