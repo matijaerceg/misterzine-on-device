@@ -626,6 +626,7 @@ func watch() int {
 	// press after a cold boot) counts too: /tmp is empty at boot, so the
 	// file cannot be stale.
 	var handled time.Time
+	var recent observedCores
 	for {
 		time.Sleep(100 * time.Millisecond)
 		if target, ok := scriptLaunch(launchedFile, &launchSeen); ok {
@@ -644,7 +645,9 @@ func watch() int {
 		if err != nil {
 			continue
 		}
-		if strings.TrimSpace(string(b)) != "misterzine" {
+		core := strings.TrimSpace(string(b))
+		recent.observe(core)
+		if core != "misterzine" {
 			if time.Now().After(nextBinaryCheck) {
 				nextBinaryCheck = time.Now().Add(2 * time.Second)
 				if binaryReplaced(exe, runningBinary) && !launcherUpdateActive() {
@@ -666,7 +669,7 @@ func watch() int {
 			lg.Printf("watch: CORENAME says misterzine and the app is already running; leaving it")
 			continue
 		}
-		lg.Printf("watch: misterzine selected in the menu")
+		lg.Printf("watch: misterzine selected in the menu; observed cores %q", recent)
 		if externalUpdaterRunning() {
 			lg.Printf("watch: another updater is running; finish it before opening MisterZine")
 			continue // leave its script console and /tmp/script untouched
@@ -910,12 +913,13 @@ func runScriptFromMenu(lg *log.Logger, kbd *mister.VKeyboard, resume bool, selec
 			return err == nil && st.ModTime().Equal(selected) && coreName() == "misterzine"
 		}
 		console := menuConsole{
-			lg:       lg,
-			switchTo: mister.Chvt,
-			active:   mister.ActiveTTY,
-			pressF9:  func() error { return kbd.Press(mister.KeyF9) },
-			pause:    time.Sleep,
-			current:  current,
+			lg:         lg,
+			switchTo:   mister.Chvt,
+			active:     mister.ActiveTTY,
+			pressF9:    func() error { return kbd.Press(mister.KeyF9) },
+			pause:      time.Sleep,
+			current:    current,
+			logTimeout: func(tty string) { lg.Printf("watch: %s", consoleSnapshot("/proc", tty)) },
 		}
 		if err := console.open(); err != nil {
 			return err
@@ -968,12 +972,13 @@ var errHandoffCanceled = errors.New("console handoff canceled")
 // Main handles F9 by selecting tty1 and toggling the framebuffer. Only a
 // transition from a confirmed different console can acknowledge that key.
 type menuConsole struct {
-	lg       *log.Logger
-	switchTo func(int) error
-	active   func() string
-	pressF9  func() error
-	pause    func(time.Duration)
-	current  func() bool
+	logTimeout func(tty string)
+	lg         *log.Logger
+	switchTo   func(int) error
+	active     func() string
+	pressF9    func() error
+	pause      func(time.Duration)
+	current    func() bool
 }
 
 func (c menuConsole) checkOwner() error {
@@ -991,6 +996,9 @@ func (c menuConsole) switchWhileSelected(n int) error {
 	// releasing the console can complete the same selection without another F9.
 	for attempt := 1; ; attempt++ {
 		err := c.switchTo(n)
+		if attempt == 1 && errors.Is(err, mister.ErrConsoleSwitchTimeout) && c.logTimeout != nil {
+			c.logTimeout(c.active())
+		}
 		// Chvt can take two seconds. A newer selection or updater owns the
 		// screen even if our outstanding switch succeeded or finally expired.
 		if canceled := c.checkOwner(); canceled != nil {
