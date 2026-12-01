@@ -1,5 +1,7 @@
 """Exercise removal against isolated card fixtures, never the real card."""
 import importlib.util
+import os
+from unittest import mock
 from pathlib import Path
 import subprocess
 import tempfile
@@ -77,6 +79,66 @@ class RemovalTest(unittest.TestCase):
         self.assertTrue((self.app / "favorites.json").exists())
         self.assertTrue((self.app / "shots/a.png").exists())
 
+
+    @unittest.skipUnless(os.name == "posix", "MiSTer directory locking")
+    def test_quick_start_edits_round_trip_and_uninstall(self):
+        path = self.card / "MiSTer.ini"
+        for nl in (b"\r\n", b"\n"):
+            for trailing in (b"", nl):
+                original = nl.join((b"; custom comment", b"[MiSTer]", b"video_mode=6", b"[CVS2 Pinedra]", b"main=MiSTer_CVS2")) + trailing
+                path.write_bytes(original)
+                path.chmod(0o640)
+                with mock.patch.object(maintenance.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)):
+                    self.assertTrue(maintenance.edit_quick_start(self.card, True))
+                    self.assertFalse(maintenance.edit_quick_start(self.card, True))
+                self.assertEqual(path.read_bytes(), original + nl + maintenance.QUICK_START.replace(b"\n", nl))
+                self.assertTrue(maintenance.edit_quick_start(self.card, False))
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+        path.write_bytes(original + nl + maintenance.QUICK_START.replace(b"\n", nl))
+        maintenance.uninstall(self.card, True, run=self.downloader, proc_root=self.proc)
+        self.assertEqual(path.read_bytes(), original)
+
+    @unittest.skipUnless(os.name == "posix", "MiSTer directory locking")
+    def test_quick_start_preserves_user_edits(self):
+        path = self.card / "MiSTer.ini"
+        original = b"[MiSTer]\nvideo_mode=6"
+        for suffix, expected in [(b"[Other]\nmain=someone", b"\n[Other]\nmain=someone"),
+                                 (b"vga_scaler=1\n", b"\n[MZQuickStart]\nvga_scaler=1\n")]:
+            path.write_bytes(original + b"\n" + maintenance.QUICK_START + suffix)
+            maintenance.edit_quick_start(self.card, False)
+            self.assertEqual(path.read_bytes(), original + expected)
+        edited = maintenance.QUICK_START.replace(b"main=misterzine", b"vga_scaler=1\nmain=misterzine")
+        path.write_bytes(original + b"\n" + edited)
+        maintenance.edit_quick_start(self.card, False)
+        self.assertEqual(path.read_bytes(), original + b"\n[MZQuickStart]\nvga_scaler=1\n")
+        user_owned = original + b"\n[MZQuickStart]\nmain=misterzine/menu-start.sh\n"
+        path.write_bytes(user_owned)
+        self.assertFalse(maintenance.edit_quick_start(self.card, False))
+        self.assertEqual(path.read_bytes(), user_owned)
+
+    @unittest.skipUnless(os.name == "posix", "MiSTer directory locking")
+    def test_quick_start_enable_failures_keep_ini(self):
+        path = self.card / "MiSTer.ini"
+        original = b"[MiSTer]\nmain=MiSTer\n"
+        path.write_bytes(original)
+        with mock.patch.object(maintenance.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "unsupported")):
+            with self.assertRaisesRegex(RuntimeError, "unsupported"):
+                maintenance.edit_quick_start(self.card, True)
+        self.assertEqual(path.read_bytes(), original)
+        def external_edit(*args, **kwargs):
+            path.write_bytes(original + b"; other installer\n")
+            return subprocess.CompletedProcess([], 0)
+        with mock.patch.object(maintenance.subprocess, "run", side_effect=external_edit):
+            with self.assertRaisesRegex(RuntimeError, "changed during Setup"):
+                maintenance.edit_quick_start(self.card, True)
+        self.assertEqual(path.read_bytes(), original + b"; other installer\n")
+        target = self.card / "outside.ini"
+        path.rename(target)
+        path.symlink_to(target)
+        with self.assertRaisesRegex(RuntimeError, "regular"):
+            maintenance.edit_quick_start(self.card, True)
+        self.assertFalse(maintenance.edit_quick_start(self.card, False))
     def test_old_downloader_refused_before_changes(self):
         with zipfile.ZipFile(self.archive, "w") as z:
             z.writestr("downloader/main.py", "old version")

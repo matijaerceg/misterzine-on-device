@@ -32,6 +32,8 @@ stable release; release candidates use an explicitly selected version.
 The empty `filter =` applies only to MisterZine. It prevents global core filters
 from excluding the app's files; your other databases keep their existing filters.
 
+On stock MiSTer, **MisterZine-Setup** also offers **Fast menu start**. Turn it on to open MisterZine when you select it just after power-on, while other Linux services are still starting. Setup adds a MisterZine-only section to the default `MiSTer.ini`. Run Setup again to turn it off. Cards using an alternate INI or another menu frontend use the standard launcher.
+
 Existing launcher settings and saved favorites/preferences survive an update.
 Earlier versions' Scripts launch entry is replaced by the one-time Setup entry.
 If the main-menu launcher was previously off, run Setup to enable it.

@@ -242,7 +242,17 @@ func launcherCmd(args []string) int {
 		return 2
 	}
 	switch args[0] {
+	case "quick-check", "quick-prepare":
+		if err := prepareQuickStart(args[0] == "quick-prepare"); err != nil {
+			fmt.Println(err)
+			return 1
+		}
+		return 0
 	case "start":
+		// A stale quick shortcut must return to Menu if the entry was disabled.
+		if os.Getenv(quickStartEnv) == "1" && (!launcherEnabled() || !fileExists(menuMGL())) {
+			return 1
+		}
 		return launcherStart()
 	case "stop":
 		launcherStop()
@@ -455,6 +465,9 @@ func removeMGL(path string) error {
 // launcherDisable removes the boot block and the main-menu entry, under
 // either build's name and the old one.
 func launcherDisable() error {
+	if err := removeQuickStart(); err != nil {
+		return err
+	}
 	return disableLauncherFiles(startupScript, stableMGL, betaMGL, legacyMGL)
 }
 

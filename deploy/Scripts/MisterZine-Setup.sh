@@ -8,6 +8,9 @@ if [ ! -x "$BIN" ]; then
 fi
 if "$BIN" launcher enable; then
   echo "MisterZine is ready."
+  if [ -t 0 ] && command -v python3 >/dev/null; then
+    python3 /media/fat/misterzine/maintenance.py setup-quick-start || exit 1
+  fi
   echo "Return to the MiSTer main menu and choose MisterZine Arcade."
   echo "Setup is only needed once; the menu entry starts automatically at boot."
 else
