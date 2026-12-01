@@ -68,7 +68,7 @@ type device struct {
 	f                      *os.File
 	held                   map[uint16]platform.Key
 	pad                    bool // a gamepad node: read by MiSTer define-slot, see padMapping
-	physical               bool // has a kernel physical path; virtual keyboards cannot own profiles
+	physical               bool // a physical connection or paired Bluetooth identity
 	mapping                padMapping
 	vendor, product        uint16
 	abs                    map[uint16]absInfo // axis ranges, read on first use
@@ -102,9 +102,8 @@ type Input struct {
 	// the rest when it takes the screen, so ScreenLost has something to
 	// test even when every real pad is held by us.
 	probe *VKeyboard
-	// A directly held pad cannot echo through Main. If a second physical pad
-	// needs Main's translation, keep that route open. An ungrabbed direct
-	// reader can still echo, so it keeps the existing duplicate suppression.
+	// Held pads cannot echo through Main. A pad we share with Main needs
+	// translation even when its driver supplies no physical identity.
 	rawFace atomic.Bool
 	observe atomic.Value // selected physical node, read before action filtering
 	panels  atomic.Value // map[vendor_product]bool, immutable snapshots
@@ -172,9 +171,10 @@ func (in *Input) rescan() {
 			f.Close()
 			continue
 		}
+		id := readInputIdentity(f)
 		m := padMapping{}
 		if name != "MiSTer virtual input" {
-			m = devicePad(f)
+			m = devicePad(f, id)
 		}
 		pad := false
 		if !isKeyboard(f) {
@@ -188,16 +188,17 @@ func (in *Input) rescan() {
 		}
 		d := &device{path: p, name: name, f: f, pad: pad, mapping: m, held: map[uint16]platform.Key{}, abs: map[uint16]absInfo{}, axisEdge: map[uint16]uint8{}}
 		d.keys, d.axes = inputCapabilities(f, evKey, 768), inputCapabilities(f, evAbs, 64)
-		d.vendor, d.product = devID(f)
-		phys := devPhys(f)
-		d.physical = phys != ""
-		d.instanceID, d.connection = controllerIdentity(d.vendor, d.product, devUniq(f), phys)
+		d.vendor, d.product = id.id[1], id.id[2]
+		d.physical = id.physical()
+		d.instanceID, d.connection = controllerIdentity(d.vendor, d.product, id.uniq, id.phys)
 		if pad && m.direct {
 			// held exclusively: Main sees nothing from it, so its MiSTer menu
 			// button is the app's and cannot hand the screen to Main
 			if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), eviocgrab, 1); e == 0 {
 				d.grabbed = true
 			} else {
+				m.useTranslation("exclusive read unavailable")
+				d.mapping = m
 				in.log.Printf("input: %s (%s): could not hold it exclusively: %v", p, name, e)
 			}
 		}
@@ -229,20 +230,19 @@ func (in *Input) rescan() {
 // updateRawFace decides whether Main's translated face keys are in use.
 func (in *Input) updateRawFace() {
 	in.mu.Lock()
-	var direct, needsTranslation, canEcho bool
+	var direct, needsTranslation bool
 	for _, d := range in.devs {
 		if !d.pad {
 			continue
 		}
-		if d.mapping.direct {
+		if d.grabbed {
 			direct = true
-			canEcho = canEcho || !d.grabbed
-		} else if d.physical {
+		} else {
 			needsTranslation = true
 		}
 	}
 	in.mu.Unlock()
-	raw := direct && (!needsTranslation || canEcho)
+	raw := direct && !needsTranslation
 	if in.rawFace.Swap(raw) != raw {
 		if raw {
 			in.log.Printf("input: mapped pad(s) read by MiSTer define-slot; MiSTer's translated pad keys are ignored")
@@ -355,6 +355,12 @@ func (in *Input) panelConnected() bool {
 
 // slotText is the mapping in one line for the log.
 func (m padMapping) slotText() string {
+	if m.translationReason != "" {
+		return "via MiSTer (" + m.translationReason + ")"
+	}
+	if !m.Mapped && !m.direct && m.Note != "" {
+		return "via MiSTer (" + m.Note + ")"
+	}
 	if !m.Mapped && !m.direct {
 		return "via MiSTer (no map file)"
 	}
@@ -446,14 +452,6 @@ func (d *device) absRange(axis uint16) absInfo {
 		return absInfo{}
 	}
 	return absInfo{min: raw[1], max: raw[2], ok: true}
-}
-
-func devID(f *os.File) (vendor, product uint16) {
-	var id [4]uint16
-	if ioctl(f.Fd(), 0x80084502, unsafe.Pointer(&id[0])) != nil { // EVIOCGID
-		return 0, 0
-	}
-	return id[1], id[2]
 }
 
 func devName(f *os.File) string {
@@ -580,8 +578,15 @@ func (in *Input) emit(d *device, code uint16, pressed bool, text rune, at time.T
 	if mk, ok := d.osdKey(code, pressed); ok {
 		k = mk
 	}
-	if d.name == "MiSTer virtual input" && (in.rawFace.Load() || in.panelConnected() || func() bool { n, _ := in.observe.Load().(string); return n != "" }()) {
-		return true // the mapped pads deliver their own presses
+	if d.name == "MiSTer virtual input" {
+		if pressed {
+			node, _ := in.observe.Load().(string)
+			if in.rawFace.Load() || in.panelConnected() || node != "" {
+				return true
+			}
+		} else if _, held := d.held[code]; !held {
+			return true // only release a translated press we delivered
+		}
 	}
 	if k == platform.KeyStart {
 		text = 0

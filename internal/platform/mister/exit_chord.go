@@ -106,7 +106,7 @@ func WatchExitChord(stop <-chan struct{}, variant string, armed func() bool, fir
 				f.Close()
 				continue
 			}
-			codes := exitChordCodes(devicePad(f), variant)
+			codes := exitChordCodes(devicePad(f, readInputIdentity(f)), variant)
 			if codes == nil {
 				f.Close()
 				continue

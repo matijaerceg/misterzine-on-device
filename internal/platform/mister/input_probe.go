@@ -44,14 +44,12 @@ func OpenInputProbe(c *support.Capture, until time.Time) *InputProbe {
 		}
 		d.Keyboard, d.StandardStart = isKeyboard(f), isPad(f)
 		d.Virtual = d.Name == "MiSTer virtual input"
+		id := readInputIdentity(f)
 		if !d.Virtual {
-			m := devicePad(f)
+			m := devicePad(f, id)
 			d.StartCode, d.StartMapping, d.StartNote = m.Code, m.Source, m.Note
 		}
-		var id [4]uint16
-		if err := ioctl(f.Fd(), 0x80084502, unsafe.Pointer(&id[0])); err == nil { // EVIOCGID
-			d.Bus, d.Vendor, d.Product, d.Version = id[0], id[1], id[2], id[3]
-		}
+		d.Bus, d.Vendor, d.Product, d.Version = id.id[0], id.id[1], id.id[2], id.id[3]
 		if !c.AddDevice(d) {
 			f.Close()
 			continue

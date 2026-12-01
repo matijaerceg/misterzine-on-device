@@ -4,6 +4,7 @@ package mister
 
 import (
 	"encoding/binary"
+	"fmt"
 	"io"
 	"log"
 	"os"
@@ -156,5 +157,82 @@ func TestMappedStartRawEvents(t *testing.T) {
 	}
 	if key, _ := standard.inputKey(314); key == platform.KeyStart {
 		t.Fatal("unmapped314 must not launch")
+	}
+}
+
+// A system map from Main has 38 slots. It can append four right-stick
+// directions or those directions and a misc button after a trailer marker.
+func writeV4Pad(t *testing.T, dir string, size int) string {
+	t.Helper()
+	data := make([]byte, size)
+	for slot, code := range map[int]uint32{
+		0: 801, 1: 800, 2: 803, 3: 802, 4: btnSouth, 5: btnEast, 11: btnStart,
+		21: btnMode, 22: btnMode, 23: btnEast<<16 | btnSouth,
+		28: 0x20000, 29: 0x30001, 32: 772,
+	} {
+		binary.LittleEndian.PutUint32(data[slot*4:], code)
+	}
+	if size >= 172 {
+		binary.LittleEndian.PutUint32(data[152:], 0x31584452)
+		binary.LittleEndian.PutUint32(data[156:], 317)
+	}
+	if size == 176 {
+		binary.LittleEndian.PutUint32(data[152:], 0x32584452)
+		binary.LittleEndian.PutUint32(data[172:], 318)
+	}
+	p := filepath.Join(dir, "input_054c_0ce6_v4.map")
+	if err := os.WriteFile(p, data, 0644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestV4PadMapping(t *testing.T) {
+	for _, size := range []int{152, 172, 176} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			dir := t.TempDir()
+			inputs := filepath.Join(dir, "inputs")
+			writeStartMap(t, inputs, "input_054c_0ce6_v3.map", btnSelect)
+			bits := buttonBits(btnSouth, btnEast, btnSelect, btnStart, btnMode)
+			for _, location := range []string{dir, inputs} {
+				path := writeV4Pad(t, location, size)
+				m := loadPadMapping(dir, "054c_0ce6", bits, axisBits(0, 1, 16, 17))
+				if m.Source != path || !m.Mapped || !m.direct || m.Code != btnStart || m.osd != [2]uint16{btnMode, btnMode} ||
+					m.Keys[btnSouth] != platform.KeyEnter || m.Keys[AxisCode(17, true)] != platform.KeyDown ||
+					m.Keys[AxisCode(1, true)] != platform.KeyUp || m.okBack != [2]uint16{btnSouth, btnEast} {
+					t.Fatalf("wrong mapping from %s: %+v", location, m)
+				}
+			}
+		})
+	}
+}
+
+func TestV4InvalidAndHoldMappings(t *testing.T) {
+	dir := t.TempDir()
+	id := inputIdentity{id: [4]uint16{busBluetooth, 0x054c, 0x0ce6}, uniq: "paired-pad"}
+	bits := buttonBits(btnSouth, btnEast, btnMode, btnStart)
+	for _, size := range []int{0, 128, 151, 153, 171, 173, 175, 177, 2048} {
+		path := filepath.Join(dir, "input_054c_0ce6_v4.map")
+		if err := os.WriteFile(path, make([]byte, size), 0644); err != nil {
+			t.Fatal(err)
+		}
+		m := id.padMapping(dir, bits, [8]byte{})
+		if m.Mapped || !m.direct || m.Note == "" || m.Source != "Linux default layout" {
+			t.Fatalf("bad %d-byte map: %+v", size, m)
+		}
+	}
+	path := writeV4Pad(t, dir, 152)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary.LittleEndian.PutUint32(b[21*4:], 10<<16|0xffff)
+	binary.LittleEndian.PutUint32(b[22*4:], btnSouth)
+	if err := os.WriteFile(path, b, 0644); err != nil {
+		t.Fatal(err)
+	}
+	m := id.padMapping(dir, bits, [8]byte{})
+	if m.direct || !m.Mapped || m.Code != btnStart || m.translationReason == "" || len(m.Keys) != 1 {
+		t.Fatalf("MiSTer must receive timed Menu bindings: %+v", m)
 	}
 }

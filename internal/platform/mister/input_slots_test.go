@@ -205,8 +205,7 @@ func TestVirtualKeysDroppedWhileMappedPadPresent(t *testing.T) {
 	}
 }
 
-// updateRawFace flips only when a mapped pad with usable slots is
-// connected.
+// Suppress Main only when every connected pad is held exclusively.
 func TestRawFaceFollowsMappedPads(t *testing.T) {
 	in := &Input{log: log.New(io.Discard, "", 0), devs: map[string]*device{}}
 	in.updateRawFace()
@@ -218,7 +217,12 @@ func TestRawFaceFollowsMappedPads(t *testing.T) {
 	if in.rawFace.Load() {
 		t.Fatal("a Start-only pad must keep Main's translation")
 	}
-	in.devs["event1"] = &device{pad: true, mapping: padMapping{Mapped: true, direct: true, Keys: map[uint16]platform.Key{305: platform.KeyEnter}}}
+	in.devs["event1"] = &device{pad: true, grabbed: true, mapping: padMapping{Mapped: true, direct: true}}
+	in.updateRawFace()
+	if in.rawFace.Load() {
+		t.Fatal("a fallback pad still needs Main with a directly held pad present")
+	}
+	delete(in.devs, "event0")
 	in.updateRawFace()
 	if !in.rawFace.Load() {
 		t.Fatal("mapped pad should switch to raw reading")
@@ -262,10 +266,101 @@ func TestMixedPadsKeepMainTranslationWhenDirectPadIsGrabbed(t *testing.T) {
 	if len(in.ch) != 1 || (<-in.ch).Key != platform.KeyDown {
 		t.Fatal("fallback pad lost navigation")
 	}
-	adapter.grabbed = false
+	delete(in.devs, "fallback")
+	in.updateRawFace()
+	in.emit(virtual, keyDown, false, 0, time.Now())
+	if len(in.ch) != 1 {
+		t.Fatal("losing the fallback route left the direction held")
+	}
+	if ev := <-in.ch; ev.Key != platform.KeyDown || ev.Pressed {
+		t.Fatalf("unexpected release: %+v", ev)
+	}
+	in.emit(virtual, keyDown, true, 0, time.Now())
+	in.devs["fallback"] = &device{pad: true}
 	in.updateRawFace()
 	in.emit(virtual, keyDown, false, 0, time.Now())
 	if len(in.ch) != 0 {
-		t.Fatal("ungrabbed direct pad could double-deliver")
+		t.Fatal("a suppressed press produced a stray action")
+	}
+}
+
+// Replay a Bluetooth pad beside an exclusively held adapter and a software
+// gamepad. Feed evdev records through the reader, including Main's keyboard
+// translation when the controller is shared.
+func TestBluetoothPadWithAdapterReplay(t *testing.T) {
+	for _, tc := range []struct {
+		name                                string
+		saved, identified, standard, direct bool
+		wantFace                            platform.Key
+	}{
+		{"v4 saved buttons", true, true, true, true, platform.KeyEnter},
+		{"standard Bluetooth without a map", false, true, true, true, platform.KeyBack},
+		{"unidentified pad through Main", false, false, true, false, platform.KeyEnter},
+		{"nonstandard Bluetooth through Main", false, true, false, false, platform.KeyEnter},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.saved {
+				writeV4Pad(t, dir, 176)
+			}
+			id := inputIdentity{id: [4]uint16{busBluetooth, 0x054c, 0x0ce6}}
+			if tc.identified {
+				id.uniq = "paired-controller"
+			}
+			bits := buttonBits(btnSouth, btnStart, btnMode)
+			if tc.standard {
+				bits = buttonBits(btnSouth, btnEast, btnStart, btnMode)
+			}
+			m := id.padMapping(dir, bits, axisBits(16, 17))
+			if m.direct != tc.direct {
+				t.Fatalf("unexpected route: %+v", m)
+			}
+			pad := &device{path: "event5", pad: true, mapping: m, grabbed: m.direct, physical: id.physical(), name: "Bluetooth pad", held: map[uint16]platform.Key{}, axisEdge: map[uint16]uint8{}, abs: map[uint16]absInfo{17: {-1, 1, true}}}
+			relayID := inputIdentity{id: [4]uint16{3, 0x054c, 0x0ce6}}
+			relay := &device{pad: true, mapping: relayID.padMapping(dir, bits, axisBits(16, 17))}
+			if relay.mapping.direct {
+				t.Fatal("software pad with matching IDs would be grabbed")
+			}
+			in := &Input{ch: make(chan platform.Event, 32), stop: make(chan struct{}), log: log.New(io.Discard, "", 0),
+				devs: map[string]*device{"event0": {pad: true, grabbed: true, mapping: padMapping{direct: true}}, "event4": relay, pad.path: pad}}
+			in.updateRawFace()
+			replay := func(d *device, records [][3]int32) {
+				t.Helper()
+				r, w, err := os.Pipe()
+				if err != nil {
+					t.Fatal(err)
+				}
+				d.f = r
+				in.wg.Add(1)
+				go in.read(d)
+				for _, rec := range records {
+					if _, err := w.Write(absEvent(uint16(rec[0]), uint16(rec[1]), rec[2])); err != nil {
+						t.Fatal(err)
+					}
+				}
+				w.Close()
+				in.wg.Wait()
+			}
+			replay(pad, [][3]int32{{evKey, btnSouth, 1}, {evKey, btnSouth, 0}, {evAbs, 17, 1}, {evAbs, 17, 0}})
+			if !m.direct {
+				main := &device{name: "MiSTer virtual input", held: map[uint16]platform.Key{}}
+				replay(main, [][3]int32{{evKey, keyEnter, 1}, {evKey, keyEnter, 0}, {evKey, keyDown, 1}, {evKey, keyDown, 0}})
+			}
+			var actions []platform.Event
+			for len(in.ch) > 0 {
+				if ev := <-in.ch; !ev.ObservationOnly {
+					actions = append(actions, ev)
+				}
+			}
+			want := []platform.Key{tc.wantFace, tc.wantFace, platform.KeyDown, platform.KeyDown}
+			if len(actions) != len(want) {
+				t.Fatalf("actions: %+v", actions)
+			}
+			for i, key := range want {
+				if actions[i].Key != key || actions[i].Pressed != (i%2 == 0) {
+					t.Fatalf("action %d: %+v", i, actions[i])
+				}
+			}
+		})
 	}
 }

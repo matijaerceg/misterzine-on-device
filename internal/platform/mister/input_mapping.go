@@ -33,18 +33,19 @@ import (
 // d-pad hat shows up as 800..803. Slots 28/29 hold the axis numbers of the
 // stick that moves Main's own menu; the app follows them the same way.
 type padMapping struct {
-	Code         uint16 // Start; 0 when unavailable
-	Source, Note string
-	Mapped       bool                    // a MiSTer map file was read
-	Keys         map[uint16]platform.Key // code (button or axis edge) -> app key
-	Slots        map[string]uint16       // slot name -> code, for the pad tester
-	stickAxes    [4]uint16               // axes in slots 24..27, whose negative edge also counts
-	stickAxesN   int
-	menuX, menuY uint16 // slots 28/29: the menu stick's axis numbers
-	menu         [2]bool
-	osd          [2]uint16 // slots 21/22: the MiSTer menu button, or the two buttons of its combo; 0 when unreadable here
-	okBack       [2]uint16 // slot 23: MENU OK and MENU BACK, Main's own menu confirm and back; 0 when unset
-	direct       bool      // A and B are readable: the pad is held exclusively and read here entirely
+	Code              uint16 // Start; 0 when unavailable
+	Source, Note      string
+	translationReason string
+	Mapped            bool                    // a MiSTer map file was read
+	Keys              map[uint16]platform.Key // code (button or axis edge) -> app key
+	Slots             map[string]uint16       // slot name -> code, for the pad tester
+	stickAxes         [4]uint16               // axes in slots 24..27, whose negative edge also counts
+	stickAxesN        int
+	menuX, menuY      uint16 // slots 28/29: the menu stick's axis numbers
+	menu              [2]bool
+	osd               [2]uint16 // slots 21/22: the MiSTer menu button, or the two buttons of its combo; 0 when unreadable here
+	okBack            [2]uint16 // slot 23: MENU OK and MENU BACK, Main's own menu confirm and back; 0 when unset
+	direct            bool      // A and B are readable: the pad is held exclusively and read here entirely
 }
 
 const (
@@ -98,34 +99,59 @@ func IsAxisCode(code uint16) (axis uint16, positive, ok bool) {
 	return (code - emuBase) >> 1, code&1 == 1, true
 }
 
-// devicePad reads the ordinary global v3 controller map for the device.
-// Do not guess at per-core, hashed per-device or alternate-mode map files.
-func devicePad(f *os.File) padMapping {
+type inputIdentity struct {
+	id         [4]uint16 // bus, vendor, product, version
+	phys, uniq string
+}
+
+func readInputIdentity(f *os.File) inputIdentity {
+	d := inputIdentity{phys: devPhys(f), uniq: devUniq(f)}
+	ioctl(f.Fd(), 0x80084502, unsafe.Pointer(&d.id[0])) // EVIOCGID
+	return d
+}
+
+const (
+	busBluetooth = 0x05
+	busVirtual   = 0x06
+)
+
+// Bluetooth HID drivers can supply the paired controller's unique ID in
+// place of a physical path. A USB bus ID alone is also common on uinput pads.
+func (d inputIdentity) physical() bool {
+	return d.id[0] != busVirtual && (d.phys != "" || (d.id[0] == busBluetooth && d.uniq != ""))
+}
+
+func devicePad(f *os.File, d inputIdentity) padMapping {
 	var bits [96]byte
 	if ioctl(f.Fd(), eviocgbitKey(len(bits)), unsafe.Pointer(&bits[0])) != nil {
 		return padMapping{}
 	}
-	var id [4]uint16
-	if ioctl(f.Fd(), 0x80084502, unsafe.Pointer(&id[0])) != nil { // EVIOCGID
-		return defaultStart(bits)
-	}
 	var abs [8]byte // EVIOCGBIT(EV_ABS, 64 axes)
 	ioctl(f.Fd(), uintptr(0x80000000)|uintptr(len(abs))<<16|uintptr(0x45)<<8|uintptr(0x20+3), unsafe.Pointer(&abs[0]))
-	m := loadPadMapping("/media/fat/config", fmt.Sprintf("%04x_%04x", id[1], id[2]), bits, abs)
-	if !m.Mapped {
-		return fallbackPad(bits, abs, id[0] == busVirtual || devPhys(f) == "")
-	}
-	return m
+	return d.padMapping("/media/fat/config", bits, abs)
 }
 
-// A uinput device such as the Zaparoo pad is Main's: it may claim any bus
-// type (Zaparoo says USB), but it has no physical path, where a real pad
-// reports its USB port or Bluetooth address.
-const busVirtual = 0x06 // BUS_VIRTUAL
+func (d inputIdentity) padMapping(configDir string, bits [96]byte, abs [8]byte) padMapping {
+	if d.id == [4]uint16{} {
+		return defaultStart(bits)
+	}
+	m := loadPadMapping(configDir, fmt.Sprintf("%04x_%04x", d.id[1], d.id[2]), bits, abs)
+	if m.Mapped {
+		if !d.physical() {
+			m.useTranslation("virtual or unidentified input")
+		}
+		return m
+	}
+	fallback := fallbackPad(bits, abs, !d.physical())
+	if m.Note != "" {
+		fallback.Note = filepath.Base(m.Source) + ": " + m.Note
+	}
+	return fallback
+}
 
 func eviocgphys(n int) uintptr { return uintptr(0x80000000) | uintptr(n)<<16 | uintptr(0x45)<<8 | 0x07 }
 
-// devPhys is the device's physical path (EVIOCGPHYS): "" for a virtual one.
+// devPhys reads the optional kernel physical path (EVIOCGPHYS).
 func devPhys(f *os.File) string {
 	buf := make([]byte, 256)
 	if err := ioctl(f.Fd(), eviocgphys(len(buf)), unsafe.Pointer(&buf[0])); err != nil {
@@ -251,97 +277,123 @@ func usable(code uint32, bits [96]byte, abs [8]byte) bool {
 }
 
 func loadPadMapping(configDir, id string, bits [96]byte, abs [8]byte) padMapping {
-	name := "input_" + id + "_v3.map"
-	for _, dir := range []string{filepath.Join(configDir, "inputs"), configDir} {
-		path := filepath.Join(dir, name)
-		f, err := os.Open(path)
-		if os.IsNotExist(err) {
-			continue
-		}
-		m := padMapping{Source: path}
-		if err != nil {
-			m.Note = "Cannot read MiSTer Start mapping"
-			return m
-		}
-		b, err := io.ReadAll(io.LimitReader(f, 129))
-		f.Close()
-		if err != nil || len(b) != 128 { // NUMBUTTONS=32, uint32_t entries
-			m.Note = "Invalid MiSTer controller mapping"
-			return m
-		}
-		m.Mapped = true
-		m.Keys, m.Slots = map[uint16]platform.Key{}, map[string]uint16{}
-		for i, slot := range slotNames {
-			code := binary.LittleEndian.Uint32(b[i*4:])
-			if usable(code, bits, abs) {
-				m.Slots[slot] = uint16(code)
+	// Main prefers the current format in either directory before trying v3.
+	// Only ordinary global maps apply here, never a per-core or alternate map.
+	for _, version := range []int{4, 3} {
+		name := fmt.Sprintf("input_%s_v%d.map", id, version)
+		for _, dir := range []string{filepath.Join(configDir, "inputs"), configDir} {
+			path := filepath.Join(dir, name)
+			f, err := os.Open(path)
+			if os.IsNotExist(err) {
+				continue
 			}
-		}
-		m.assignKeys()
-		// The MiSTer menu (OSD) button: slot 21, and slot 22 for the second
-		// button of a combo (Main sets it equal to the first when there is
-		// none). While the pad is held it is the app's Menu button.
-		for i := 0; i < 2; i++ {
-			if v := binary.LittleEndian.Uint32(b[(21+i)*4:]); v != 0 && v < emuBase && usable(v, bits, abs) {
-				m.osd[i] = uint16(v)
+			m := padMapping{Source: path}
+			if err != nil {
+				m.Note = "Cannot read MiSTer controller mapping"
+				return m
 			}
-		}
-		if m.osd[1] == 0 {
-			m.osd[1] = m.osd[0]
-		}
-		// Slot 23 (SYS_BTN_MENU_FUNC) packs Main's own menu buttons: MENU OK
-		// in the low half, MENU BACK in the high half. They are kept as the
-		// user's word for which button confirms, not acted on here.
-		if v := binary.LittleEndian.Uint32(b[23*4:]); v != 0 {
-			m.okBack = [2]uint16{uint16(v & 0xFFFF), uint16(v >> 16)}
-			if m.okBack[0] == m.okBack[1] { // one button for both means nothing was chosen
-				m.okBack = [2]uint16{}
+			b, err := io.ReadAll(io.LimitReader(f, 177))
+			f.Close()
+			// v3 has 32 words. v4 has 38, with optional right-stick and
+			// misc-button trailers. Main always uses the same leading slots.
+			validSize := len(b) == 128
+			if version == 4 {
+				validSize = len(b) == 152 || len(b) == 172 || len(b) == 176
 			}
-		}
-		for i := 0; i < 4; i++ { // SYS_AXIS1_X..SYS_AXIS2_Y: the sticks' axis numbers
-			if v := binary.LittleEndian.Uint32(b[(24+i)*4:]); v != 0 {
-				m.stickAxes[m.stickAxesN] = uint16(v)
-				m.stickAxesN++
+			if err != nil || !validSize {
+				m.Note = "Invalid MiSTer controller mapping"
+				return m
 			}
+			return decodePadMapping(m, b, bits, abs)
 		}
-		if v := binary.LittleEndian.Uint32(b[28*4:]); v != 0 && hasAxis(abs, v&0xFFFF) { // SYS_AXIS_X: the menu stick
-			m.menuX, m.menu[0] = uint16(v), true
-			m.setDefault(AxisCode(uint16(v), true), platform.KeyRight)
-			m.setDefault(AxisCode(uint16(v), false), platform.KeyLeft)
-		}
-		if v := binary.LittleEndian.Uint32(b[29*4:]); v != 0 && hasAxis(abs, v&0xFFFF) { // SYS_AXIS_Y
-			m.menuY, m.menu[1] = uint16(v), true
-			m.setDefault(AxisCode(uint16(v), true), platform.KeyDown)
-			m.setDefault(AxisCode(uint16(v), false), platform.KeyUp)
-		}
-		code := binary.LittleEndian.Uint32(b[slotStart*4:])
-		if code == 0 {
-			m.Note = "Start is unassigned in MiSTer"
-		} else if code < 256 || !hasButton(bits, code) {
-			m.Note = "Mapped Start is unavailable on this input device"
-			delete(m.Slots, "Start") // an axis edge as Start is not a launch button
-		} else {
-			m.Code = uint16(code)
-		}
-		// Only a pad whose A and B are both readable here is taken over
-		// (held exclusively, Main's translation dropped): with either left to
-		// Main the pad would lose its back button, so such a pad stays on
-		// Main's translation like one without a map, giving up Start only.
-		_, hasA := m.Slots["A"]
-		_, hasB := m.Slots["B"]
-		m.direct = hasA && hasB
-		if !m.direct {
-			m.Keys = map[uint16]platform.Key{}
-			if m.Code != 0 {
-				m.Keys[m.Code] = platform.KeyStart
-			}
-			m.osd = [2]uint16{}
-		}
-		// A saved assignment replaces the default, including unassigned or
-		// unsupported entries. Never launch from somebody's reassigned Select.
-		return m
 	}
 	return defaultStart(bits)
+}
+
+func decodePadMapping(m padMapping, b []byte, bits [96]byte, abs [8]byte) padMapping {
+	m.Mapped = true
+	m.Keys, m.Slots = map[uint16]platform.Key{}, map[string]uint16{}
+	for i, slot := range slotNames {
+		code := binary.LittleEndian.Uint32(b[i*4:])
+		if usable(code, bits, abs) {
+			m.Slots[slot] = uint16(code)
+		}
+	}
+	m.assignKeys()
+	// The MiSTer menu (OSD) button: slot 21, and slot 22 for the second
+	// button of a combo (Main sets it equal to the first when there is
+	// none). While the pad is held it is the app's Menu button.
+	for i := 0; i < 2; i++ {
+		if v := binary.LittleEndian.Uint32(b[(21+i)*4:]); v != 0 && v < emuBase && usable(v, bits, abs) {
+			m.osd[i] = uint16(v)
+		}
+	}
+	if m.osd[1] == 0 {
+		m.osd[1] = m.osd[0]
+	}
+	// Slot 23 (SYS_BTN_MENU_FUNC) packs Main's own menu buttons: MENU OK
+	// in the low half, MENU BACK in the high half. They are kept as the
+	// user's word for which button confirms, not acted on here.
+	if v := binary.LittleEndian.Uint32(b[23*4:]); v != 0 {
+		m.okBack = [2]uint16{uint16(v & 0xFFFF), uint16(v >> 16)}
+		if m.okBack[0] == m.okBack[1] { // one button for both means nothing was chosen
+			m.okBack = [2]uint16{}
+		}
+	}
+	for i := 0; i < 4; i++ { // SYS_AXIS1_X..SYS_AXIS2_Y: the sticks' axis numbers
+		if v := binary.LittleEndian.Uint32(b[(24+i)*4:]); v != 0 {
+			m.stickAxes[m.stickAxesN] = uint16(v)
+			m.stickAxesN++
+		}
+	}
+	if v := binary.LittleEndian.Uint32(b[28*4:]); v != 0 && hasAxis(abs, v&0xFFFF) { // SYS_AXIS_X: the menu stick
+		m.menuX, m.menu[0] = uint16(v), true
+		m.setDefault(AxisCode(uint16(v), v&0x10000 == 0), platform.KeyRight)
+		m.setDefault(AxisCode(uint16(v), v&0x10000 != 0), platform.KeyLeft)
+	}
+	if v := binary.LittleEndian.Uint32(b[29*4:]); v != 0 && hasAxis(abs, v&0xFFFF) { // SYS_AXIS_Y
+		m.menuY, m.menu[1] = uint16(v), true
+		m.setDefault(AxisCode(uint16(v), v&0x10000 == 0), platform.KeyDown)
+		m.setDefault(AxisCode(uint16(v), v&0x10000 != 0), platform.KeyUp)
+	}
+	code := binary.LittleEndian.Uint32(b[slotStart*4:])
+	if code == 0 {
+		m.Note = "Start is unassigned in MiSTer"
+	} else if code < 256 || !hasButton(bits, code) {
+		m.Note = "Mapped Start is unavailable on this input device"
+		delete(m.Slots, "Start") // an axis edge as Start is not a launch button
+	} else {
+		m.Code = uint16(code)
+	}
+	// Only a pad whose A and B are both readable here is taken over
+	// (held exclusively, Main's translation dropped): with either left to
+	// Main the pad would lose its back button, so such a pad stays on
+	// Main's translation like one without a map, giving up Start only.
+	_, hasA := m.Slots["A"]
+	_, hasB := m.Slots["B"]
+	m.direct = hasA && hasB
+	if !m.direct {
+		m.useTranslation("A or B is not readable here")
+	} else if len(b) >= 38*4 && binary.LittleEndian.Uint16(b[21*4:]) == 0xffff {
+		// v4 can assign a timed Menu hold on an ordinary button. Main
+		// owns that timer and cancels it on chords, so leave it the pad.
+		m.useTranslation("MiSTer handles the Menu hold")
+	}
+	// A saved assignment replaces the default, including unassigned or
+	// unsupported entries. Never launch from somebody's reassigned Select.
+	return m
+}
+
+// Main forwards the menu keys, but never Start. Keep the saved slots for
+// the pad tester and for the exit chord while a core is running.
+func (m *padMapping) useTranslation(reason string) {
+	m.direct = false
+	m.translationReason = reason
+	m.osd = [2]uint16{}
+	m.Keys = map[uint16]platform.Key{}
+	if m.Code != 0 {
+		m.Keys[m.Code] = platform.KeyStart
+	}
 }
 
 func (m *padMapping) setDefault(code uint16, k platform.Key) {
