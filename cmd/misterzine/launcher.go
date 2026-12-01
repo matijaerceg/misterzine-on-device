@@ -28,8 +28,8 @@ import (
 // BETA.mgl" in the members' Beta, the names the menu shows. Wherever a build
 // writes its entry it removes the other build's, and MisterZine.mgl, which
 // releases before the rename wrote, so a card that moves between the two
-// shows one entry. The setname stays misterzine in both, so CORENAME, the
-// INI's [MisterZine] section and pidof misterzine work as they always have.
+// shows one entry. The running app always uses the misterzine setname and
+// [MisterZine] INI section, including after the optional quick-start entry.
 
 const (
 	startupScript = "/media/fat/linux/user-startup.sh"
@@ -86,11 +86,22 @@ var mainCmdFIFO = "/dev/MiSTer_cmd"
 // FIFO each time it restarts (every core load) and opens it a moment after
 // it has written CORENAME, so right after a core change the write can find
 // no FIFO yet (ENOENT) or no reader (ENXIO); those are retried for 10 s.
-func sendMainCmd(line string) error {
+func sendMainCmd(line string) error { return sendMainCmdWhile(line, nil) }
+
+// A request tied to a selection must be checked again after waiting for Main
+// to recreate its FIFO. Other launches can change CORENAME during the wait.
+func sendMainCmdWhile(line string, current func() bool) error {
 	var err error
 	for i := 0; i < 40; i++ {
 		var f *os.File
+		if current != nil && !current() {
+			return errHandoffCanceled
+		}
 		if f, err = os.OpenFile(mainCmdFIFO, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			if current != nil && !current() {
+				f.Close()
+				return errHandoffCanceled
+			}
 			_, err = f.WriteString(line + "\n")
 			f.Close()
 			return err
@@ -155,7 +166,7 @@ func awaitGameExit(probe func() string, pause func(time.Duration), loadDeadline 
 			return false
 		}
 		pause(250 * time.Millisecond)
-		if core := probe(); core != "" && core != menuCore && core != "misterzine" {
+		if core := probe(); core != "" && core != menuCore && !isMisterZineEntry(core) {
 			game = core
 		}
 	}
@@ -183,7 +194,7 @@ func followGame(lg *log.Logger, chord string) bool {
 		defer close(done)
 		mister.WatchExitChord(stop, chord, func() bool {
 			core := coreName()
-			return core != "" && core != menuCore && core != "misterzine"
+			return core != "" && core != menuCore && !isMisterZineEntry(core)
 		}, func() {
 			if err := sendMainCmd(restoreMenuCmd()); err != nil {
 				lg.Printf("watch: exit chord: %v", err)
@@ -326,7 +337,9 @@ func hasStartupHook(script string) bool {
 // one that moved between Stable and Beta, shows one entry; failing that, this
 // build's is still written.
 func ensureMGL() error {
-	return ensureMGLBodyAt(menuMGL(), menuEntryBody(configuredMenuCore()), otherMGLs()...)
+	ini, alt := mister.ActiveIni("/media/fat")
+	body := installedMenuEntry(ini, alt, filepath.Dir(pidFile))
+	return ensureMGLBodyAt(menuMGL(), body, otherMGLs()...)
 }
 
 func ensureMGLAt(mglPath string, others ...string) error {
@@ -366,8 +379,17 @@ func ensureMGLBodyAt(mglPath, body string, others ...string) error {
 }
 
 func writeMGLBody(path, body string) error {
+	return writeMenuFile(path, body, 0644)
+}
+
+func writeMenuFile(path, body string, mode os.FileMode) error {
 	if b, err := os.ReadFile(path); err == nil && string(b) == body {
-		return nil
+		if mode&0111 == 0 {
+			return nil
+		}
+		if st, err := os.Stat(path); err == nil && st.Mode()&0111 != 0 {
+			return nil
+		}
 	}
 	// Replace atomically: Main must never parse a half-written shortcut.
 	f, err := os.CreateTemp(filepath.Dir(path), ".misterzine-entry-*")
@@ -379,7 +401,7 @@ func writeMGLBody(path, body string) error {
 		f.Close()
 		return err
 	}
-	if err = f.Chmod(0644); err != nil {
+	if err = f.Chmod(mode); err != nil {
 		f.Close()
 		return err
 	}
@@ -689,22 +711,26 @@ func watch() int {
 	defer removeWatcherPID(pidFile, os.Getpid())
 	lg.Printf("watch: started, pid %d", os.Getpid())
 	logLaunchStage(lg, "watcher started", time.Time{})
+	fromEntry := os.Getenv(quickStartEnv) == "1"
+	// This flag describes this start only. A later binary update can exec
+	// the watcher again in this process.
+	os.Unsetenv(quickStartEnv)
 	// The menu entry is Setup's to create, not the database's, so a card
 	// that has not run Setup shows no entry rather than one that loads the
 	// menu core over nothing. An update run removes the copy the database
 	// used to track, and the watcher that follows it puts the entry back.
-	if launcherEnabled() {
+	if !fromEntry && launcherEnabled() {
 		ensureMGL()
 	}
 	exe, _ := os.Executable()
 	runningBinary, _ := os.Stat("/proc/self/exe")
 	nextBinaryCheck := time.Now()
-	if coreName() == "misterzine" {
+	if fromEntry || isMisterZineEntry(coreName()) {
 		lg.Print("watch: MisterZine already selected at launcher startup; skipping cache warmup")
 	} else {
 		warmCache()
 	}
-	if first := firstWatcherSinceBoot(); first && launcherEnabled() && watchSettings().OpenAtBoot {
+	if first := firstWatcherSinceBoot(); first && !fromEntry && launcherEnabled() && watchSettings().OpenAtBoot {
 		lg.Printf("watch: open at boot: waiting for the menu")
 		if awaitMenuAtBoot(coreName, time.Sleep, 2*time.Minute) {
 			ensureMGL()
@@ -755,6 +781,16 @@ func watch() int {
 		}
 		core := strings.TrimSpace(string(b))
 		recent.observe(core)
+		if core == quickStartName {
+			handled = st.ModTime()
+			// Seeing the outer name means Main initialized the core itself.
+			// A dispatched helper execs Main with the inner setname instead.
+			if err := reopenQuickSelection(handled); err != nil {
+				lg.Printf("watch: reopening quick-start entry: %v", err)
+				resume = false
+			}
+			continue
+		}
 		if core != "misterzine" {
 			if time.Now().After(nextBinaryCheck) {
 				nextBinaryCheck = time.Now().Add(2 * time.Second)
