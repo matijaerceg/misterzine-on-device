@@ -771,12 +771,15 @@ func watch() int {
 			continue // leave its script console and /tmp/script untouched
 		}
 		if kbd == nil {
-			if kbd, err = mister.NewVKeyboard("misterzine launcher"); err != nil {
+			current := func() bool { return menuSelectionCurrent(handled) && !externalUpdaterRunning() }
+			if kbd, err = waitForMenuKeyboard(mister.NewVKeyboard, current, time.Sleep); err != nil {
 				lg.Printf("watch: %v", err)
-				time.Sleep(2 * time.Second)
 				continue
 			}
 			time.Sleep(500 * time.Millisecond) // let Main open the new device
+			if !current() {
+				continue
+			}
 		}
 		os.Remove(launchedFile)
 		if err := runFromMenu(lg, kbd, resume, handled); err != nil {
@@ -1005,8 +1008,7 @@ func runScriptFromMenu(lg *log.Logger, kbd *mister.VKeyboard, resume bool, selec
 			if filepath.Dir(entry) == pilotRoot {
 				return coreName() == menuCore
 			}
-			st, err := os.Stat(corenameFile)
-			return err == nil && st.ModTime().Equal(selected) && coreName() == "misterzine"
+			return menuSelectionCurrent(selected)
 		}
 		console := menuConsole{
 			lg:         lg,
